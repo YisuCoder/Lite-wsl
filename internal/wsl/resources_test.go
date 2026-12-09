@@ -1,0 +1,139 @@
+package wsl
+
+import (
+	"context"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"lite-wsl/internal/platform"
+)
+
+const validResourcePayload = "MemTotal:       8388608 kB\nMemAvailable:   6291456 kB\n__DISK__\n" +
+	"Filesystem      Size  Used Avail Use% Mounted on\n/dev/sdc        256G   18G  238G   8% /\n" +
+	"__LOAD__\n0.12 0.08 0.04 1/100 123\n"
+
+func newResourceClient(replies ...platform.Result) (*Client, *fakeRunner) {
+	f := &fakeRunner{replies: replies}
+	c := New(f)
+	c.probed, c.idSupported = true, false // 固定能力探测结果，避免多一次 --help 调用
+	return c, f
+}
+
+// 只为运行中的发行版执行 Linux 命令；停止态一次都不启动。
+func TestBatchResourcesOnlyQueriesRunning(t *testing.T) {
+	c, f := newResourceClient(
+		ok("Ubuntu\r\n"),
+		ok(validResourcePayload),
+	)
+	ds := []Distro{
+		{Name: "Ubuntu", State: Running},
+		{Name: "Debian", State: Stopped},
+	}
+	res, note := c.BatchResources(context.Background(), ds)
+	if note != "" {
+		t.Fatalf("note=%q", note)
+	}
+	if _, ok := res["Ubuntu"]; !ok {
+		t.Fatal("缺少运行中发行版资源")
+	}
+	if _, ok := res["Debian"]; ok {
+		t.Fatal("为停止态发行版返回了资源")
+	}
+	if len(f.calls) != 2 {
+		t.Fatalf("调用次数=%d，期望 1 次运行列表 + 1 次采样", len(f.calls))
+	}
+	for _, call := range f.calls[1:] {
+		if strings.Contains(strings.Join(call.Args, " "), "Debian") {
+			t.Fatalf("对停止态发行版发起了命令: %v", call.Args)
+		}
+	}
+}
+
+// 单个发行版失败只影响自己，其他发行版仍返回结果。
+func TestBatchResourcesIsolatesPerDistroErrors(t *testing.T) {
+	c, _ := newResourceClient(
+		ok("Ubuntu\r\nDebian\r\n"),
+		ok("这不是资源输出"),
+		ok(validResourcePayload),
+	)
+	ds := []Distro{{Name: "Ubuntu", State: Running}, {Name: "Debian", State: Running}}
+	res, note := c.BatchResources(context.Background(), ds)
+	if _, ok := res["Debian"]; !ok {
+		t.Fatal("正常发行版被其他发行版的错误阻断")
+	}
+	if _, ok := res["Ubuntu"]; ok {
+		t.Fatal("格式错误的输出被当成结果")
+	}
+	if !strings.Contains(note, "Ubuntu") || !strings.Contains(note, "格式无效") {
+		t.Fatalf("note=%q", note)
+	}
+	if strings.Contains(note, "Debian") {
+		t.Fatalf("把正常发行版也写进了错误: %q", note)
+	}
+}
+
+// 同一批里重复的发行版名只采样一次。
+func TestBatchResourcesDedupesNames(t *testing.T) {
+	c, f := newResourceClient(ok("Ubuntu\r\n"), ok(validResourcePayload), ok(validResourcePayload))
+	ds := []Distro{{Name: "Ubuntu", State: Running}, {Name: "Ubuntu", State: Running}}
+	if _, note := c.BatchResources(context.Background(), ds); note != "" {
+		t.Fatal(note)
+	}
+	if len(f.calls) != 2 {
+		t.Fatalf("对同一发行版重复采样: %d 次调用", len(f.calls))
+	}
+}
+
+// 取消不是发行版故障：不再继续采样，也不把 context canceled 写进资源提示。
+type cancelingRunner struct {
+	cancel context.CancelFunc
+	calls  atomic.Int32
+}
+
+func (r *cancelingRunner) Run(ctx context.Context, _ platform.Request) (platform.Result, error) {
+	if r.calls.Add(1) == 1 {
+		return platform.Result{Stdout: []byte("Ubuntu\r\nDebian\r\n")}, nil
+	}
+	r.cancel()
+	return platform.Result{ExitCode: -1}, ctx.Err()
+}
+
+func TestBatchResourcesStopsOnCancelWithoutNoise(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &cancelingRunner{cancel: cancel}
+	c := New(r)
+	c.probed = true
+	ds := []Distro{{Name: "Ubuntu", State: Running}, {Name: "Debian", State: Running}}
+	res, note := c.BatchResources(ctx, ds)
+	if note != "" {
+		t.Fatalf("取消被当成发行版错误: %q", note)
+	}
+	if len(res) != 0 {
+		t.Fatalf("取消后仍返回资源: %+v", res)
+	}
+	if got := r.calls.Load(); got != 2 {
+		t.Fatalf("取消后仍继续采样: %d 次调用", got)
+	}
+}
+
+// 单发行版采样：先核对运行列表，再执行一次只读查询；字段含义不被混淆。
+func TestResourcesRunningPayloadLabels(t *testing.T) {
+	c, f := newResourceClient(ok("Ubuntu\r\n"), ok(validResourcePayload))
+	res, err := c.Resources(context.Background(), Distro{Name: "Ubuntu", State: Running})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.calls) != 2 {
+		t.Fatalf("调用次数=%d", len(f.calls))
+	}
+	if !strings.Contains(res.Memory, "MemTotal:") || !strings.Contains(res.Memory, "MemAvailable:") {
+		t.Fatalf("memory=%q", res.Memory)
+	}
+	if !strings.HasPrefix(res.Disk, "Filesystem") || !strings.Contains(res.Disk, "/dev/sdc") {
+		t.Fatalf("disk 应保留 df 原始行: %q", res.Disk)
+	}
+	if res.Load != "0.12 0.08 0.04 1/100 123" {
+		t.Fatalf("load 应为 /proc/loadavg: %q", res.Load)
+	}
+}

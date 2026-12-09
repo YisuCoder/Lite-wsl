@@ -1,86 +1,224 @@
-# 性能记录
+# 性能与生命周期记录
 
-环境：Linux/WSL 上的 Go 1.27.4 交叉候选与 Windows 宿主 demo。数据不是性能承诺，也不代表完整负载。
+本文件记录可复现的命令与原始数据，不是性能承诺。`dist/` 已被 `.gitignore` 忽略，因此文中引用的
+JSON/pprof 只存在于本地工作区，仓库里只有命令与文本结果；换机器重跑会得到不同数字。
 
-## 可重复 benchmark（Linux/WSL）
+环境（本轮）：WSL2 Linux 6.18.58.1-microsoft-standard-WSL2，Go 1.27.4 linux/amd64，
+AMD Ryzen 5 PRO 6650U（12 线程），Windows 11 宿主。Windows 侧采样使用同一台机器的
+`dist/perf/lite-wsl.exe`（`GOOS=windows` 交叉编译，`-tags mygo_nowebview -ldflags '-H=windowsgui' -trimpath`）。
 
-命令：
+## 1. 可重复的 Go benchmark（Linux/WSL）
 
 ```bash
-go test ./internal/wsl ./internal/app -run '^$' -bench . -benchmem -benchtime=300ms -count=1
+# 原始输出：dist/perf/benchmarks.txt（本地件）
+go test ./internal/wsl ./internal/app -run '^$' -bench . -benchmem -benchtime=300ms -count=5
+
+# 只看本轮关注的场景
+go test ./internal/wsl -run '^$' -bench 'ParseVerbose|Names|DecodeUTF16|BatchResources' -benchmem
+go test ./internal/app -run '^$' -bench 'Workbench|ResourceSnapshot' -benchmem
 ```
 
-原始输出：[dist/performance/benchmarks-final.txt](../dist/performance/benchmarks-final.txt)
+取 5 次运行的中位数（括号内为 min..max）：
 
-| 场景 | ns/op | 分配/op |
+| 场景 | ns/op（中位） | 分配/op |
 | --- | ---: | ---: |
-| 200 行 `--list --verbose` 解析 | 61,867 | 73,113 B / 613 |
-| 200 段 UTF-16LE 中文解码 | 57,345 | 63,616 B / 10 |
-| 实际 View：10 行 | 291,539 | 4,706 B / 105 |
-| 实际 View：50 行 | 325,472 | 5,959 B / 119 |
-| 实际 View：200 行 | 324,099 | 9,027 B / 121 |
-| 无变化资源快照应用 | 223.3 | 48 B / 2 |
+| 200 行 `--list --verbose` 解析（`BenchmarkParseVerbose`） | 66,344（55,610..86,228） | 73,113 B / 613 |
+| 200 行 `--list --quiet` 名称解析（`BenchmarkNames`） | 6,954（6,635..7,432） | 12,736 B / 8 |
+| 200 段 UTF-16LE 中文解码（`BenchmarkDecodeUTF16`） | 48,458（46,634..53,102） | 63,616 B / 10 |
+| 资源快照：200 个发行版、100 个运行中，1 次运行列表 + 100 次串行采样（`BenchmarkBatchResources`，假 Runner） | 237,939（188,621..262,639） | 126,665 B / 1,242 |
+| 实际 View：10 行（`BenchmarkWorkbench/10`，headless 帧重建） | 295,669（285,695..321,065） | 4,712 B / 105 |
+| 实际 View：50 行 | 308,505（301,834..369,921） | 5,956 B / 119 |
+| 实际 View：200 行 | 356,119（331,336..484,039） | 9,018 B / 121 |
+| 无变化资源快照应用：10 行（`BenchmarkResourceSnapshot/10`） | 236（216..260） | 48 B / 2 |
+| 无变化资源快照应用：50 行 | 225（217..280） | 48 B / 2 |
+| 无变化资源快照应用：200 行 | 235（197..263） | 48 B / 2 |
 
-UI 使用 `ui.List` 只构建可见行；测试 `TestLargeListBuildsOnlyVisibleRows` 校验 200 行数据下可见区域不超过 20 行且末行不会被构建。上述 View 数据是 MyGo headless 帧重建，不是 Windows 交互延迟或 GPU 呈现时间。
+解读：
 
-CPU profile：[dist/performance/ui-cpu.pprof](../dist/performance/ui-cpu.pprof)、[ui-cpu-top.txt](../dist/performance/ui-cpu-top.txt)；内存 profile：[ui-memory.pprof](../dist/performance/ui-memory.pprof)。
+- `BatchResources` 的 0.2ms 是**进程内**开销（解码、切分、解析）。真实代价在 `wsl.exe` 进程启动
+  （每次采样一次 shell，串行）；这里无法用 Linux benchmark 度量，别把 0.24ms 当成真实轮询耗时。
+- 无变化快照应用与行数无关（≈230ns）：`ApplySnapshot` 在等值判断处直接返回 false，不重建资源标签、
+  不要求重绘，这就是 5 秒轮询的稳态路径。
+- 200 行 View 只比 10 行多 0.1ms 左右、分配只多 4.3KB：`ui.List` 只构建可见行，
+  `TestLargeListBuildsOnlyVisibleRows` 校验可见区域不超过 20 行且末行不会被构建。
 
-## Windows 只读采样
+## 2. Profile 证据
 
-脚本：[scripts/measure-demo.ps1](../scripts/measure-demo.ps1)。它只选择自己 `Start-Process` 捕获的 demo PID，使用独立临时数据目录，结束后按 PID 和开始时间核对并结束自有进程，不按程序名终止用户实例。
+```bash
+go test ./internal/app -run '^$' -bench 'BenchmarkWorkbench/200' -benchtime=2s \
+  -cpuprofile dist/perf/ui-cpu.pprof -memprofile dist/perf/ui-mem.pprof
+go tool pprof -top -nodecount=15 dist/perf/ui-cpu.pprof
+```
 
-启动耗时端点：PowerShell 调用 `Start-Process` 前到 `MainWindowHandle` 首次非零。**不是**首个可交互帧，也不是完整冷启动到首帧；其中包含 WSL 互操作与 Windows 进程启动开销。
+本轮 top（`dist/perf/ui-cpu-top.txt`）：`ui.(*Painter).element` cum 39.5%、
+`ui.flexLayout` 16.4%、`ui.(*Painter).textForeground` 23.8%、`ui.(*engine).commitElement` 12.1%；
+`app.(*App).View` cum 21%，其中 `viewDistros` 16.4% 基本都花在 mygo/ui 的布局与绘制里。
 
-### 候选 SHA-256 `368b9daf...`，本地临时目录（旧候选，保留原始记录）
+结论：热点在 MyGo UI 渲染层，不在本仓库的解析/轮询/资源代码里。**没有 profile 证据的部分不做优化**；
+本轮对 poller 与 task manager 的修改只针对行为缺陷（见第 4 节），不是凭感觉提速。
 
-原始数据：[dist/performance/windows-demo-final-368b9daf6c28.json](../dist/performance/windows-demo-final-368b9daf6c28.json)（该候选随后做过界面修正，最终候选以文末数据为准）
+## 3. Windows demo 只读采样
+
+脚本：`scripts/measure-demo.ps1`。它只测量自己 `Start-Process` 捕获的 PID，用独立临时数据目录，
+结束后按 PID + 开始时间核对并结束自有进程；不按程序名结束用户实例，不写 `D:/YiXiMi`，
+`--demo` 模式不访问、不启停任何真实发行版。本轮新增：记录被测二进制的 SHA-256（`SourceSha256`），
+可用 `-ExpectedSha256` 强制校验，避免把旧候选的数据当成新候选。
+
+```bash
+mkdir -p dist/perf
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags mygo_nowebview \
+  -ldflags '-H=windowsgui' -trimpath -o dist/perf/lite-wsl.exe .
+sha256sum dist/perf/lite-wsl.exe   # dc6de0a7c4ea63c54341814247eba86d76da793c2d76c812371f282473a92616
+
+/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -ExecutionPolicy Bypass \
+  -File "$(wslpath -w "$PWD/scripts/measure-demo.ps1")" \
+  -Executable "$(wslpath -w "$PWD/dist/perf/lite-wsl.exe")" \
+  -Output "$(wslpath -w "$PWD/dist/perf/windows-demo.json")" \
+  -StageToTemp
+```
+
+本轮结果（`CapturedAt=2026-12-09T11:12:19Z`，`OwnedPID=8872`，采样间隔 250ms，每阶段约 4 秒）：
 
 | 阶段 | 样本 | CPU 单核均值 | working set 末值 | private 末值 | threads | handles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| initial | 15 | 1.94% | 54.73 MiB | 82.73 MiB | 29 | 1168 |
+| steady | 16 | 1.86% | 56.62 MiB | 87.84 MiB | 31 | 1181 |
+| hidden | 16 | 0.00% | 56.63 MiB | 87.84 MiB | 31 | 1181 |
+| refresh（F5） | 16 | 0.00% | 56.63 MiB | 87.84 MiB | 31 | 1181 |
+| toggle（同窗口隐藏/显示） | 16 | 0.00% | 56.66 MiB | 87.80 MiB | 31 | 1181 |
+
+同一哈希的第二次运行（`dist/perf/windows-demo-2.json`，`OwnedPID=19372`）：
+
+| 阶段 | 样本 | CPU 单核均值 | working set 末值 | private 末值 | threads | handles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| initial | 15 | 0.36% | 53.98 MiB | 82.43 MiB | 28 | 1158 |
+| steady | 16 | 0.00% | 54.01 MiB | 82.47 MiB | 29 | 1161 |
+| hidden | 16 | 0.00% | 54.03 MiB | 82.49 MiB | 29 | 1161 |
+| refresh（F5） | 16 | 0.00% | 54.19 MiB | 82.53 MiB | 29 | 1163 |
+| toggle | 16 | 0.40% | 54.24 MiB | 82.53 MiB | 29 | 1163 |
+
+启动端点：第一次 **6,394 ms**，第二次同哈希 **206 ms**。端点是 `Start-Process` 调用前到
+`MainWindowHandle` 首次非零，**不是**首个可交互帧，也不是冷启动到首帧；`-StageToTemp` 的复制发生在计时之前，
+所以两次都从 NTFS 临时目录启动、都不含 UNC 开销。30 倍差异说明这个端点被文件缓存/安全软件扫描主导
+（首次是新复制的 17 MB exe），**不能拿单次样本当启动性能**。两次运行结束后复查：没有遗留的 `lite-wsl` 进程，
+`%TEMP%\lite-wsl-probe-*` 目录已清空。
+
+清理的边界（本轮实测）：`finally` 覆盖正常结束和脚本内 `throw`；如果 PowerShell 本身被强杀
+（例如把输出接到 `head` 后管道提前关闭、或超时工具杀掉进程），`finally` 不会执行，demo 进程会残留。
+本轮复现过一次，按 PID + 完整路径核对（确认是 `dist/perf/lite-wsl.exe` 的自有探针）后才结束，
+并删除对应的 `lite-wsl-probe-*` 目录。使用脚本时请让它在自己的终端里跑完，不要强杀。
+
+限制：每阶段只有 15–16 个样本、总时长约 20 秒，不能证明无泄漏；0% 只表示该窗口内未观察到 CPU 时间增长，
+不证明没有后台工作。demo 只有 3 个模拟发行版，未覆盖真实 50 个运行发行版的资源轮询、
+真实安装/导入长任务、GPU 呈现与高 DPI 交互延迟。
+
+## 4. 本轮修复的缺陷（都有回归测试，先在旧实现上失败）
+
+`internal/app/poller.go`：
+
+1. 父上下文取消后循环已退出，但 `Active()` 仍返回 true（`stopped=false`）。现在循环退出时按代际收尾，
+   `Active()` 不再撒谎，且退出后仍可重新 `Start`。
+2. 停止状态下 `Refresh()` 会把唤醒留在缓冲区，重启时先立即抓取一次、再被陈旧信号触发第二次
+   （实测启动后 100ms 内 2 次抓取）。现在停止状态不排队，`Start` 也会清空遗留信号。
+3. `Configure(0, …)` 会得到 0 间隔的 `time.Timer`，等于连续启动 `wsl.exe` 的忙循环。
+   `NewPoller`/`Configure` 现在把 `<=0` 钳到 5 秒（设置页本身限制 2–120 秒，这是接口级兜底）。
+4. 隐藏/失焦原来会立刻抓一次再降频，每次失焦都白跑一轮 WSL 查询。现在降频只重新计时（`retune` 信号），
+   回到前台才立即刷新；显式 `Refresh()`（任务完成等）仍然立即抓取，并合并为一次。
+
+`internal/tasks/manager.go`：
+
+5. 任务函数 panic 会让 goroutine 直接崩溃：整进程退出，或（若被上层 recover）永久占住 `running` 键、
+   任务表再也回收不了。现在 panic 转成 `Failed`（`任务内部错误: …`），`cancel` 必定被调用、互斥键必定释放。
+6. `ClearFinished` 没有可清理项时也通知 UI 重绘。现在只有真的删掉任务才通知。
+7. 历史上限的裁剪逻辑原本在 `Submit` 与完成路径里重复两遍、且是 O(n²)；现在合并为一次前向遍历，
+   运行中的任务永不删除。
+
+`internal/wsl/resources.go`：
+
+8. 取消被当成发行版故障写进提示（`Ubuntu: 命令失败 … context canceled`）。现在取消只停止本轮采样，
+   保留已完成的结果，不把取消混进资源提示。
+9. 同一批里重名的发行版会被采样多次，现在按名称去重。
+10. 单发行版 `Resources` 的「是否运行」判断改用同一份运行列表（不再两套循环），
+    仍保持“停止态一次命令都不发”。
+
+未改（有意）：
+
+- `BatchResources` 在 `List` 之后仍再查一次 `--list --running`：这是刻意的新鲜度校验，
+  没有 profile 证据表明多这一次 `wsl.exe` 比“状态过期”的风险更值得省，未做合并。
+- 资源结果没有进程内缓存：缓存会让“已停止/刚启动”状态滞后，当前由 `ApplySnapshot` 的等值判断
+  抑制重绘，成本约 230ns，不值得再加一层缓存失效逻辑。
+- `main.go` 把 `OnBlur` 也当成后台（30 秒起）：这是产品取舍，不是缺陷；若要求“窗口可见但未聚焦仍保持前台频率”，
+  需要改 `main.go` 的事件接线，超出本 Pi 的文件范围，先报告。
+
+## 5. 生命周期契约（代码即文档）
+
+- `Poller.Stop` 只取消上下文并让代际失效，**不等待** Fetch/Apply，因此可以在 UI 事件里调用；
+  `Done()` 仅供测试和事件循环结束后回收，禁止在 UI 事件中等待。
+- 已失效代际的 Fetch 结果不会提交。已经通过有效性检查的 `Apply` 仍可能跑完一次，
+  所以 UI 回调必须再检查窗口存活标志与 `Active()`（`main.go` 里就是 `alive && poller.Active()`）。
+- 并发上限为 1：`FetchOnce` 的 `busy` 覆盖整个 Fetch+Apply，外部重入直接返回 false。
+- 前后台：前台用设置间隔；隐藏/失焦 `max(30s, 6×间隔)`；回到前台立即刷新一次。
+- 任务历史上限默认 100（含运行中），`Submit` 与完成路径都会回收最旧的已结束任务。
+
+## 6. 回归测试清单
+
+确定性（假时钟/通道同步，不用 sleep 猜时序）：
+
+- `internal/app/poller_test.go`：`TestPollerStartsImmediatelyThenWaitsInterval`、
+  `TestPollerHiddenSlowsDownWithoutFetchResumeRefreshes`、`TestPollerConfigureClampsZeroInterval`、
+  `TestPollerHiddenIntervalFloor`、`TestPollerRefreshCoalesces`（用阻塞的计时器工厂证明合并）、
+  `TestPollerRefreshWhileStoppedIsDropped`、`TestPollerStopDoesNotWaitAndDropsLateResult`（窗口存活标志）、
+  `TestPollerInactiveAfterParentCancel`、`TestPollerRejectsConcurrentFetch`、
+  `TestPollerAppliesEverySuccessfulFetch`、`TestFetchResourcesSkipsStoppedDistros`、
+  `TestFetchResourcesStopsWhenCanceled`。
+- `internal/tasks/manager_test.go`：`TestPanicTaskFailsAndReleasesKey`、
+  `TestClearFinishedWithoutFinishedDoesNotNotify`、`TestHooksReenterManager`、
+  `TestConcurrentTasksStayBounded`、`TestLoweringLimitPrunesOnNextSubmit`，
+  以及原有的失败/取消/上限/锁外通知用例。
+- `internal/wsl/resources_test.go`：`TestBatchResourcesOnlyQueriesRunning`、
+  `TestBatchResourcesIsolatesPerDistroErrors`、`TestBatchResourcesDedupesNames`、
+  `TestBatchResourcesStopsOnCancelWithoutNoise`、`TestResourcesRunningPayloadLabels`。
+
+验证命令与本轮结果：
+
+```text
+gofmt -l .                                   # 无输出
+go vet ./...                                 # 通过
+go test ./... -count=1                       # 10 个包全部 ok
+go test -race ./internal/app ./internal/tasks ./internal/wsl -count=1
+                                             # ok app 5.4s / tasks 1.0s / wsl 1.2s
+```
+
+资源标签口径（用测试钉住）：`Memory` 是 `/proc/meminfo` 的 `MemTotal/MemAvailable`（WSL 共享虚拟机视角），
+`Disk` 是 `df -h /` 原始行（不是 VHD 大小），`Load` 是 `/proc/loadavg`（不是 CPU 百分比）。
+界面文案见 `resource.vmMemory` / `resource.filesystem` / `resource.loadOnly`。
+
+## 7. 历史记录（早期候选，本工作区没有对应文件）
+
+以下数字来自更早的候选构建，原始 JSON 在 `dist/performance/`，该目录是本地构建产物、不在仓库里，
+本工作区也不存在这些文件，无法复核。保留它们只为说明采样方法和早期观测，不要当作当前二进制的数据：
+
+| 阶段（候选 `368b9daf…`） | 样本 | CPU 单核均值 | working set 末值 | private 末值 | threads | handles |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | initial | 15 | 0% | 53.82 MiB | 81.67 MiB | 28 | 1160 |
 | steady | 16 | 2.59% | 54.11 MiB | 81.82 MiB | 29 | 1164 |
 | hidden | 16 | 0.37% | 54.11 MiB | 81.82 MiB | 29 | 1164 |
 | refresh（F5） | 16 | 1.12% | 55.07 MiB | 82.77 MiB | 30 | 1174 |
-| toggle（同窗口隐藏/显示） | 15 | 0.40% | 55.13 MiB | 83.04 MiB | 30 | 1176 |
+| toggle | 15 | 0.40% | 55.13 MiB | 83.04 MiB | 30 | 1176 |
 
-启动端点：**6,536 ms**。
+启动端点 6,536 ms；同一候选从 UNC 路径（`\\wsl.localhost\…`）启动为 13,278 ms，
+稳态 working set 57.10 MiB、private 88.21 MiB、threads 33、handles 1193。UNC 启动更慢符合预期，
+不能当作正常安装路径的性能。另一个临时构建（`51d520d1…`）启动端点 6,367 ms，
+稳态 working set 53.95 MiB、private 81.61 MiB、threads 29、handles 1163，隐藏与刷新窗口 CPU 采样均值 0%。
 
-### 候选 SHA-256 `368b9daf...`，UNC 路径启动
+## 8. 仍未验证 / 缺项
 
-原始数据：[dist/performance/windows-demo-unc.json](../dist/performance/windows-demo-unc.json)
-
-启动端点：**13,278 ms**；稳态 working set 57.10 MiB、private 88.21 MiB、threads 33、handles 1193，隐藏/刷新阶段 CPU 采样均值为 0%。UNC 启动明显更慢，符合从 `\\wsl.localhost` 加载 exe 的额外开销；不能当作正常安装路径性能。
-
-## 解释与限制
-
-- 采样间隔 250ms、每阶段约 4 秒，CPU 为 `TotalProcessorTime` 差分的“单核百分比”，短时采样噪声大；0% 只表示该窗口内未观察到 CPU 时间增长，不证明无后台工作。
-- 每阶段 15–16 个样本、总时长约 20 秒，不能证明无内存泄漏；只记录本次候选在该时长内的观测。
-- `initial/steady` 为同一进程连续阶段，后阶段包含此前缓存；`refresh` 通过向自有窗口发送 F5 键消息触发，`toggle` 是同一窗口反复隐藏/显示，不是多实例开关。
-- 宿主已有 Ubuntu 与 archlinux 运行中；demo 模式不查询它们，也不启停它们。真实只读列表和宿主注册表数据见 `dist/verification`。
-- 未测量真实 50 个运行发行版的资源轮询、真实安装/导入长任务、GPU 呈现、冷启动磁盘缓存、或 Windows 高 DPI 交互延迟。
-
-## 生命周期回归
-
-- `Poller.Stop` 只取消上下文，不等待 Fetch 或 UI 回调；`Done` 仅测试／事件循环结束使用。
-- 停止后的结果因代际或 `Active()` 失效被丢弃；UI 回调前检查窗口存活。
-- 隐藏/失焦使用至少 30 秒间隔；显示/聚焦恢复设置间隔；配置不变的唤醒不会重置计时器。
-- 资源快照串行采样，每次只读运行列表一次；不为停止态发行版执行 Linux 命令。
-- 任务完成刷新只发送合并信号，由主线程读取任务快照并通知轮询器。
-
-
-## 最终候选（交付时）
-
-最终候选 SHA-256：`1628e065ba13e71a6de081288ebe73135d7158beb4a5eab72956f907d86cf10c`（`dist/candidate/lite-wsl.exe`）。该版本在旧候选之后修正了配置保存按钮位置、筛选选择同步、任务历史上限与列表选择行为，把系统标题栏替换为隐藏标题栏 + 应用自绘标题栏（保留原生按钮、阴影与边缘缩放），并接入 6 套经典主题与 Tern 令牌，重新通过全量测试与 race。benchmark 为同一台机器本轮重跑；主题渲染增加少量令牌计算，10 行 View 约 291µs。
-
-本轮最后一次 Windows demo 采样使用 `51d520d1…` 哈希的临时构建，早于最终的筛选选择修正，未发现监测差异。最终候选尚未重新采样，旧数据不能冒充最终二进制数据。每条记录的 JSON 均含 `SourceExecutable`、`OwnedPID`、`CapturedAt` 与阶段汇总；临时文件清理在脚本退出时等待进程退出后重试，独立残留目录的清理也仅限自有 `lite-wsl-probe-<32 hex>` 路径。
-
-### 本轮额外观测
-
-- 一次本地临时目录的采样（`51d520d1…`）：启动端点 6,367ms；稳态 working set 53.95MiB、private 81.61MiB、threads 29、handles 1163；隐藏与刷新阶段该 4 秒窗口 CPU 采样均值 0%。原始数据见 `dist/performance/windows-demo-final-51d520d11e33.json`。
-- 没有观察到持续增长趋势的结论：这些阶段每段仅约 4 秒，既不能证明泄漏，也不能证明无泄漏。
-- 同一窗口的隐藏/显示前后，working set 与 threads 基本稳定，但这只是短窗口观测；未做 GC 强制、句柄类型分解、首帧耗时或长时间循环测试。
-
-
-## 当前候选的真实 Windows 证据
-
-`dist/verification/titlebar-windows.png` 由 `scripts/capture-demo-window.ps1` 对本轮候选的 `--demo` 实例截取：1200×840、One Dark Pro、原生最小化/最大化/关闭按钮与标题栏品牌同屏且不重叠。该图来自真实 Windows 进程，但只覆盖默认主题静态首屏；主题切换、托盘、显示缩放与长时间资源占用仍未人工验收。
+- 真实 Windows 交互延迟、首帧时间、GPU 呈现：只有 headless 帧重建和 `MainWindowHandle` 端点。
+- 真实 50 个运行发行版的轮询耗时、串行采样的总时长与超时行为：需要 Windows + 真实发行版，
+  本轮按约束没有启停任何真实发行版。
+- 长时间（分钟/小时级）内存与句柄趋势、GC 行为：本轮每阶段约 4 秒，无法证明有/无泄漏。
+- 任务并发压测只到 20 个任务；真实的安装/导入长任务没有在 Windows 上跑过。
+- `scripts/measure-demo.ps1` 的改动（哈希记录/校验）只在本机 PowerShell 5.1 上验证过：
+  哈希不匹配会在启动任何进程前 `throw`（实测），匹配时报告里带 `SourceSha256`；
+  没有在 PowerShell 7 或非英文区域设置下验证。中文提示在 `cmd` 代码页下会显示为乱码，文件本身是 UTF-8。
+- 启动端点受文件缓存/安全软件影响极大（同哈希 206 ms vs 6,394 ms），本轮没有做多次冷启动统计。
