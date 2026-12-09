@@ -82,6 +82,19 @@ func TestActionEditAndScopeFiltering(t *testing.T) {
 	if got := a.Actions.List(); len(got) != 2 || got[0].Command != "printf changed" {
 		t.Fatalf("编辑未保存: %+v", got)
 	}
+	click(t, tt, "删除 Ubuntu命令")
+	if a.Confirm == nil || a.Confirm.Kind != "actiondelete" {
+		t.Fatal("删除动作未进入确认")
+	}
+	click(t, tt, "取消")
+	if len(a.Actions.List()) != 2 {
+		t.Fatal("取消后动作被删除")
+	}
+	click(t, tt, "删除 Ubuntu命令")
+	click(t, tt, "确认删除")
+	if got := a.Actions.List(); len(got) != 1 || got[0].ID != "two" {
+		t.Fatalf("确认后未删除: %+v", got)
+	}
 }
 func TestKeyboardListAndMenuEsc(t *testing.T) {
 	a := previewApp(t)

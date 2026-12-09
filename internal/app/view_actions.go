@@ -66,7 +66,10 @@ func (a *App) viewActions(c *ui.Context) {
 						a.ActionDistrosText = strings.Join(act.Distros, ",")
 						a.ActionEditorOpen = true
 					})
-					dangerIconButton(c, a.t("actions.delete")+" "+act.Name, "trash").OnClick(func() { a.DeleteAction(act.ID); a.invalidate() })
+					dangerIconButton(c, a.t("actions.delete")+" "+act.Name, "trash").OnClick(func() {
+						a.Confirm = &Confirm{Kind: "actiondelete", Input: act.ID, Text: act.Name}
+						a.invalidate()
+					})
 				})
 			}
 		})

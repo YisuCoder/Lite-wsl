@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
-	"lite-wsl/internal/theme"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -14,6 +14,7 @@ import (
 	"lite-wsl/internal/i18n"
 	"lite-wsl/internal/settings"
 	"lite-wsl/internal/tasks"
+	"lite-wsl/internal/theme"
 	"lite-wsl/internal/wsl"
 )
 
@@ -192,6 +193,12 @@ func (a *App) ConfirmRun() {
 		a.runLifecycle("shutdown", wsl.Distro{})
 	case "unregister":
 		a.runLifecycle("unregister", c.Distro)
+	case "actiondelete":
+		a.DeleteAction(c.Input)
+		if a.EditingActionID == c.Input {
+			a.ActionEditorOpen = false
+			a.EditingActionID = ""
+		}
 	case "readconf":
 		a.doReadConf(c.Distro)
 	case "writeconf", "clearconf":
@@ -590,15 +597,31 @@ func (a *App) execAction(a1 actions.Action, d wsl.Distro) {
 }
 
 func (a *App) SaveActionsExport(path string) {
-	if !strings.HasPrefix(strings.TrimSpace(path), "/") && !strings.Contains(path, ":\\") {
+	path = strings.TrimSpace(path)
+	if !isAbsPath(path) {
 		a.ActionErr = a.t("backup.badPath")
 		return
 	}
-	if e := a.Actions.ExportTo(strings.TrimSpace(path)); e != nil {
+	if e := a.Actions.ExportTo(path); e != nil {
 		a.ActionErr = e.Error()
 	} else {
 		a.ActionMsg = a.t("settings.saved")
 	}
+}
+
+// isAbsPath 同时接受当前平台绝对路径、Windows 盘符与 UNC，便于跨平台测试和 Windows 输入。
+func isAbsPath(path string) bool {
+	if path == "" {
+		return false
+	}
+	if filepath.IsAbs(path) {
+		return true
+	}
+	if len(path) >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/') {
+		c := path[0]
+		return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+	}
+	return strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//")
 }
 
 func (a *App) ImportActions(path string) {

@@ -102,7 +102,7 @@ func (a *App) navItem(c *ui.Context, page string) {
 
 func isDangerConfirm(kind string) bool {
 	switch kind {
-	case "unregister", "shutdown", "stop", "restart", "clearglobal", "clearconf":
+	case "unregister", "shutdown", "stop", "restart", "clearglobal", "clearconf", "actiondelete":
 		return true
 	}
 	return false
@@ -121,8 +121,11 @@ func (a *App) viewConfirm(c *ui.Context) {
 			})
 			ui.Column(c).Grow(1).Gap(2).Children(func() {
 				title := a.t("confirm.title")
-				if cf.Kind == "unregister" {
+				switch cf.Kind {
+				case "unregister":
 					title = a.t("confirm.unregister.title")
+				case "actiondelete":
+					title = a.t("actions.deleteTitle")
 				}
 				ui.Text(c, title).FontSize(titleSize).Bold()
 				ui.Text(c, a.t("confirm.caution")).FontSize(captionSize).TextColor(d.Muted)
@@ -157,6 +160,8 @@ func (a *App) viewConfirm(c *ui.Context) {
 					body(a.t("actions.confirmRun", cf.Distro.Name, x.Name))
 				}
 			}
+		case "actiondelete":
+			body(a.t("actions.deleteBody", cf.Text))
 		case "taskcancel":
 			if task, ok := a.Tasks.Task(cf.Input); ok {
 				body(a.t("confirm.cancelTask", task.Title))
@@ -171,6 +176,8 @@ func (a *App) viewConfirm(c *ui.Context) {
 			label := a.t("common.confirm")
 			if cf.Kind == "unregister" {
 				label = a.t("confirm.unregister.action")
+			} else if cf.Kind == "actiondelete" {
+				label = a.t("actions.deleteConfirm")
 			}
 			kind := primary
 			if isDangerConfirm(cf.Kind) {
@@ -182,6 +189,15 @@ func (a *App) viewConfirm(c *ui.Context) {
 	if !open {
 		a.Confirm = nil
 	}
+}
+
+func firstActiveTask(list []tasks.Task) (tasks.Task, bool) {
+	for _, t := range list {
+		if t.State == tasks.Running || t.State == tasks.Pending {
+			return t, true
+		}
+	}
+	return tasks.Task{}, false
 }
 
 func (a *App) viewTasks(c *ui.Context) {
@@ -224,13 +240,17 @@ func (a *App) viewTasks(c *ui.Context) {
 			}
 			ui.Text(c, value).FontSize(captionSize).TextColor(d.Muted).Grow(1).SingleLine().Tooltip(value)
 			if active > 0 {
-				cancelBtn := ui.ButtonBase(c).Label(a.t("task.cancel")+" "+last.Title).Tooltip(a.t("task.cancel")+" "+last.Title).
+				cancelTarget, ok := firstActiveTask(list)
+				if !ok {
+					cancelTarget = last
+				}
+				cancelBtn := ui.ButtonBase(c).Label(a.t("task.cancel")+" "+cancelTarget.Title).Tooltip(a.t("task.cancel")+" "+cancelTarget.Title).
 					Size(20, 20).Center().Radius(4).TextColor(d.Muted)
 				if cancelBtn.Hovered() {
 					cancelBtn.Background(d.DangerSoft).TextColor(d.Danger)
 				}
 				cancelBtn.Children(func() { ui.Icon(c, icons["close"]).FontSize(iconXs) }).OnClick(func() {
-					a.Confirm = &Confirm{Kind: "taskcancel", Input: last.ID}
+					a.Confirm = &Confirm{Kind: "taskcancel", Input: cancelTarget.ID}
 				})
 			}
 		} else {

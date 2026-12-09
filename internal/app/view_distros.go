@@ -104,10 +104,11 @@ func (a *App) viewDistros(c *ui.Context) {
 					ui.Box(c).Width(1).Height(16).Background(d.Border).Shrink(0)
 					dangerIconButton(c, a.t("distro.shutdown"), "power").OnClick(func() { a.AskLifecycle("shutdown", wsl.Distro{}) })
 				})
-				if a.Toast != "" || a.ListErr != "" {
+				if a.Toast != "" || a.ListErr != "" || a.ResourceNote != "" {
 					ui.Column(c).Padding(0, 16, 8, 16).Gap(6).Children(func() {
 						notice(c, a.Toast, false)
 						notice(c, a.ListErr, true)
+						notice(c, a.ResourceNote, true)
 					})
 				}
 				if a.Loading {

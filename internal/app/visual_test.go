@@ -92,6 +92,15 @@ func TestExportPreviews(t *testing.T) {
 	}
 }
 
+func TestResourceNoteVisible(t *testing.T) {
+	a := previewApp(t)
+	a.ResourceNote = "资源采样超时"
+	tt := ui.NewTester(a.View, 1280, 1000)
+	if !tt.HasText("资源采样超时") {
+		t.Fatal("资源查询失败原因未显示")
+	}
+}
+
 func TestFilterEmptyAndDetailsAreSeparate(t *testing.T) {
 	a := previewApp(t)
 	tt := ui.NewTester(a.View, 1280, 1000)

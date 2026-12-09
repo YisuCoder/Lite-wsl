@@ -157,6 +157,33 @@ func TestDistroListSearchAndLanguage(t *testing.T) {
 	}
 }
 
+func TestIsAbsPathAcceptsWindowsForms(t *testing.T) {
+	for _, p := range []string{"/tmp/a.json", `D:\Backups\a.json`, "D:/Backups/a.json", "D:/", `\\server\share\a.json`, "//server/share/a.json"} {
+		if !isAbsPath(p) {
+			t.Errorf("应接受绝对路径 %q", p)
+		}
+	}
+	for _, p := range []string{"", "relative.json", `C:relative.json`, `D:relative.json`} {
+		if isAbsPath(p) {
+			t.Errorf("不应接受相对路径 %q", p)
+		}
+	}
+}
+
+func TestStatusBarCancelTargetsRunningTask(t *testing.T) {
+	list := []tasks.Task{
+		{ID: "long", State: tasks.Running, Title: "导入"},
+		{ID: "quick", State: tasks.Succeeded, Title: "刷新"},
+	}
+	got, ok := firstActiveTask(list)
+	if !ok || got.ID != "long" {
+		t.Fatalf("取消目标应指向运行中任务，实际 %+v", got)
+	}
+	if _, ok := firstActiveTask(list[1:]); ok {
+		t.Fatal("没有运行中任务时不应返回取消目标")
+	}
+}
+
 func TestNoticeTruncatesLongOutput(t *testing.T) {
 	long := strings.Repeat("a", noticeDisplayLimit+100)
 	got := truncateNotice(long)
@@ -354,6 +381,7 @@ func TestActionsAddRunAndDelete(t *testing.T) {
 		t.Fatalf("动作未执行: %+v", got)
 	}
 	click(t, tt, "删除 更新")
+	click(t, tt, "确认删除")
 	if len(a.Actions.List()) != 0 {
 		t.Fatal("动作未删除")
 	}
