@@ -27,18 +27,22 @@
 go test ./...
 go run . --demo        # 需要桌面显示环境
 
-# Windows exe（无 WebView2）
+# Windows exe（无 WebView2），默认输出到 D:/YiXiMi/lite-wsl.exe
 ./scripts/build-windows.sh
+# 自定义输出目录：
+LITE_WSL_OUT_DIR=dist ./scripts/build-windows.sh
 # 等价于：
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags mygo_nowebview \
-  -ldflags '-H=windowsgui' -o dist/lite-wsl.exe .
+  -ldflags '-H=windowsgui' -o /mnt/d/YiXiMi/lite-wsl.exe .
 ```
+
+WSL 中默认写入 `/mnt/d/YiXiMi`；该目录不可用时脚本回退到 `dist/`。
 
 若默认代理下载模块失败，可临时使用 `GOPROXY=https://goproxy.cn go mod download`，版本仍由 `go.mod` 固定。
 
 ## 运行
 
-- 正式运行：在 Windows 上双击 `dist/lite-wsl.exe`。应用数据位于 MyGo 用户数据目录（Windows 为 `%AppData%\Lite WSL`），设置与动作不会导入或覆盖原 Rust 应用配置。
+- 正式运行：在 Windows 上双击 `D:\YiXiMi\lite-wsl.exe`。应用数据位于 MyGo 用户数据目录（Windows 为 `%AppData%\Lite WSL`），设置与动作不会导入或覆盖原 Rust 应用配置。
 - 演示：`lite-wsl.exe --demo`，仅模拟数据。
 - 托盘不可用时窗口仍是完整入口；关闭到托盘只在托盘创建成功时生效。
 - 长任务（安装、导入、导出、注销）不设客户端超时；取消只取消本应用等待。
