@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"github.com/egoist/mygo/ui"
 	"lite-wsl/internal/wsl"
 )
@@ -45,19 +44,6 @@ func (a *App) LoadDetails() {
 	})
 }
 func (a *App) viewSystemInfo(c *ui.Context, d wsl.Distro) {
-	info := a.DetailInfo
-	separator(c)
-	size := "—"
-	if info.VHDKnown {
-		size = fmt.Sprintf("%.2f GiB", float64(info.VHDBytes)/(1<<30))
-	}
-	detailValue(c, a.t("detail.vhd"), size)
-	if info.VHDPath != "" {
-		detailValue(c, a.t("detail.vhdPath"), info.VHDPath)
-	}
-	if info.WSLVersion != "" {
-		detailValue(c, a.t("detail.systemVersion"), info.WSLVersion)
-	}
 	if b, ok := a.Backend.(AdvancedBackend); ok {
 		actionButton(c, a.t("detail.readOS"), "refresh", secondary).Disabled(d.State != wsl.Running || a.DetailBusy).OnClick(func() {
 			async(a, func(ctx context.Context) (string, error) { return b.SystemInfo(ctx, d) }, func(s string, e error) {
@@ -73,18 +59,15 @@ func (a *App) viewSystemInfo(c *ui.Context, d wsl.Distro) {
 			})
 		})
 	}
-	if info.LinuxOS != "" {
-		detailValue(c, "/etc/os-release", info.LinuxOS)
-	}
 	notice(c, a.DetailErr, true)
 }
 func (a *App) viewManagement(c *ui.Context, d wsl.Distro) {
 	if a.DetailBusy {
-		ui.Text(c, a.t("status.loading"))
+		ui.Text(c, a.t("status.loading")).FontSize(metaSize).TextColor(design(c).Muted)
 		return
 	}
 	caps := a.DetailCaps
-	ui.Text(c, a.t("manage.description")).FontSize(13).TextColor(design(c).Muted)
+	ui.Text(c, a.t("manage.description")).FontSize(metaSize).TextColor(design(c).Muted)
 	type option struct {
 		op, label string
 		enabled   bool
@@ -94,7 +77,11 @@ func (a *App) viewManagement(c *ui.Context, d wsl.Distro) {
 	for i, o := range options {
 		if o.enabled {
 			available = true
-			actionButton(c, o.label, "settings", secondary).FillWidth().OnClick(func() { a.ManageOp = i; a.ManageValue = "" })
+			kind := secondary
+			if a.ManageOp == i {
+				kind = primary
+			}
+			actionButton(c, o.label, "", kind).FillWidth().OnClick(func() { a.ManageOp = i; a.ManageValue = "" })
 		}
 	}
 	if !available {
@@ -111,7 +98,7 @@ func (a *App) viewManagement(c *ui.Context, d wsl.Distro) {
 	if op.op == "move" {
 		a.pathPicker(c, "manage-directory", &a.ManageValue, "new-directory")
 	}
-	actionButton(c, a.t("common.confirm"), "check", secondary).Disabled(a.ManageValue == "").OnClick(func() { a.Confirm = &Confirm{Kind: "manage", Distro: d, Input: op.op, Text: a.ManageValue} })
+	actionButton(c, a.t("common.confirm"), "check", primary).Height(largeControl).Disabled(a.ManageValue == "").OnClick(func() { a.Confirm = &Confirm{Kind: "manage", Distro: d, Input: op.op, Text: a.ManageValue} })
 	notice(c, a.DetailErr, true)
 }
 func (a *App) runManagement(d wsl.Distro, op, value string) {

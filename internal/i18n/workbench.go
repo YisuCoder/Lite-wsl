@@ -17,6 +17,15 @@ func init() {
 		"filter.version": {"筛选 WSL 版本", "Filter WSL version"}, "filter.allVersions": {"全部版本", "All versions"}, "column.name": {"名称 / 身份", "Name / identity"}, "column.status": {"状态", "Status"}, "column.resources": {"文件系统 / 负载", "Filesystem / load"},
 		"detail.overview": {"概览", "Overview"}, "detail.configuration": {"配置", "Configuration"}, "detail.management": {"管理", "Manage"}, "detail.path": {"安装路径", "Install path"},
 		"resource.vmMemory": {"WSL 虚拟机内存（共享）", "WSL VM memory (shared)"}, "resource.filesystem": {"根文件系统用量（df）", "Root filesystem usage (df)"}, "resource.loadOnly": {"系统平均负载（非 CPU 使用率）", "Load average (not CPU utilization)"}, "resource.explanation": {"内存为 WSL 共享虚拟机视角，df 不是 VHD 大小，load 不是 CPU 百分比；未运行或不可用时显示 —。", "Memory is shared VM memory. df is not VHD size; load is not CPU percentage. Unavailable values show —."},
+		"detail.back":           {"返回发行版", "Back to distributions"},
+		"filter.clearSearch":    {"清空搜索", "Clear search"},
+		"settings.secondsUnit":  {"秒", "sec"},
+		"settings.languageHint": {"切换界面显示语言，立即生效。", "Switch interface display language immediately."},
+		"settings.reset":        {"还原", "Reset"},
+		"settings.savedStatus":  {"所有更改已保存", "All changes saved"},
+		"detail.noExtraMeta":    {"暂无额外注册信息", "No additional registration metadata"},
+		"detail.vhdShort":       {"VHD 大小", "VHD size"},
+		"detail.versionShort":   {"系统版本", "Versions"},
 	} {
 		messages[k] = v
 	}

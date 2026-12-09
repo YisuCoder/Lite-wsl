@@ -100,6 +100,18 @@ func TestClassicThemeContrast(t *testing.T) {
 		if r := contrast(d.OnAccent, d.Accent); r < 4.5 {
 			t.Fatalf("%s 主按钮文字对比度 %.2f < 4.5", th.ID, r)
 		}
+		if r := contrast(d.OnDanger, d.Danger); r < 4.5 {
+			t.Fatalf("%s 危险按钮文字对比度 %.2f < 4.5", th.ID, r)
+		}
+		if d.Dark && luminance(d.HoverSurface) <= luminance(d.Surface) {
+			t.Fatalf("%s 深色 Surface 悬停不应变暗: surface=%+v hover=%+v", th.ID, d.Surface, d.HoverSurface)
+		}
+		if d.Dark && luminance(d.Panel) <= luminance(d.Canvas) {
+			t.Fatalf("%s 详情面板应略亮于画布: canvas=%+v panel=%+v", th.ID, d.Canvas, d.Panel)
+		}
+		if d.DangerHover == d.Accent || d.DangerHover == d.AccentPressed || d.DangerHover == d.Danger {
+			t.Fatalf("%s 危险按钮悬停色错误: %+v", th.ID, d.DangerHover)
+		}
 	}
 }
 
@@ -107,11 +119,21 @@ func TestThemePickerShowsSixCardsAndSwitches(t *testing.T) {
 	a := previewApp(t)
 	a.Page = "settings"
 	tt := ui.NewTester(a.View, 1440, 1280)
-	tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
+	tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 	for _, th := range theme.Themes {
 		if !tt.HasText(th.Name) {
 			t.Fatalf("设置页缺少主题卡片 %q", th.Name)
 		}
+	}
+	// 外观分段条仅出现一次“深色”按钮，6 张经典主题卡片不应重复“深色”徽标。
+	darkBadges := 0
+	for _, node := range tt.AccessAll() {
+		if node.Name == "深色" && node.Role != ui.RoleButton {
+			darkBadges++
+		}
+	}
+	if darkBadges > 1 {
+		t.Fatalf("“深色”文本节点出现 %d 次，主题卡不应重复深色标签", darkBadges)
 	}
 	if tt.HasText("dark-catppuccin") || tt.HasText("Tokyo Night Storm") {
 		t.Fatal("不应保留已作废的 84 套主题")
@@ -133,7 +155,7 @@ func TestThemePickerFitsNarrowWindow(t *testing.T) {
 	a := previewApp(t)
 	a.Page = "settings"
 	tt := ui.NewTester(a.View, 800, 600)
-	tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
+	tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 	for _, th := range theme.Themes {
 		n, ok := tt.Access(th.Name)
 		if !ok {

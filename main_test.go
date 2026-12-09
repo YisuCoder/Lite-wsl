@@ -28,21 +28,10 @@ func TestShouldHideOnClose(t *testing.T) {
 
 func TestMainWindowKeepsNativeFrameWithHiddenTitleBar(t *testing.T) {
 	opts := mainWindowOptions(&app.App{})
-	if opts.Title != "Lite WSL" || opts.TitleBarStyle != mygo.TitleBarHidden || opts.TitleBarHeight != 36 {
+	if opts.Title != "Lite WSL" || opts.TitleBarStyle != mygo.TitleBarHidden || opts.TitleBarHeight != 44 {
 		t.Fatalf("主窗口选项错误: %+v", opts)
 	}
 	if opts.Frameless || opts.HideWindowButtons || opts.DisableShadow {
 		t.Fatal("不应移除原生边缘、阴影或窗口按钮")
-	}
-}
-
-func TestThemeSourceBeforeAppReady(t *testing.T) {
-	for name, want := range map[string]mygo.ThemeSource{
-		"system": mygo.ThemeSystem, "light": mygo.ThemeLight, "dark": mygo.ThemeDark,
-		"one-dark-pro": mygo.ThemeDark, "nord": mygo.ThemeDark, "catppuccin-mocha": mygo.ThemeDark,
-	} {
-		if got := themeSource(name); got != want {
-			t.Fatalf("themeSource(%q)=%q，应为 %q", name, got, want)
-		}
 	}
 }

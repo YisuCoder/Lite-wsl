@@ -96,4 +96,8 @@ type App struct {
 	Demo                                   bool
 	ActionDraft                            actions.Action
 	SettingsPoll, SettingsMsg, SettingsErr string
+	// 仅用于设置页未保存状态栏对比，不改变持久化语义。
+	SettingsBaselineReady bool
+	SettingsBaseline      settings.Settings
+	SettingsBaselinePoll  string
 }

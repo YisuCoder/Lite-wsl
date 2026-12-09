@@ -5,25 +5,31 @@ import "github.com/egoist/mygo/ui"
 func (a *App) viewInstall(c *ui.Context) {
 	d := design(c)
 	notice(c, a.OnlineErr, true)
-	panel(c).Children(func() {
-		sectionHeading(c, a.t("install.catalog"), a.t("install.catalogHint"), "install")
+	ui.Column(c).FillWidth().Gap(12).Children(func() {
+		sectionHeading(c, a.t("install.catalog"), a.t("install.catalogHint"), "")
 		if len(a.Online) == 0 {
-			ui.Column(c).Padding(36, 12).Center().Gap(14).Children(func() {
-				ui.Icon(c, icons["install"]).FontSize(36).TextColor(d.Accent)
-				ui.Text(c, a.t("install.fetchHint")).TextColor(d.Muted)
+			panel(c).Children(func() {
+				ui.Column(c).Padding(28, 12).Center().Gap(10).Children(func() {
+					ui.Icon(c, icons["install"]).FontSize(iconEmpty).TextColor(d.Muted)
+					ui.Text(c, a.t("install.fetchHint")).FontSize(bodySize).TextColor(d.Muted)
+				})
 			})
 			return
 		}
-		separator(c)
-		for i, o := range a.Online {
-			if i > 0 {
-				separator(c)
+		settingGroup(c).Children(func() {
+			for i, o := range a.Online {
+				if i > 0 {
+					separator(c)
+				}
+				ui.Row(c.Key(o.Name)).Padding(10, 16).Gap(12).Children(func() {
+					ui.Icon(c, icons["terminal"]).FontSize(iconLg).TextColor(d.Accent).Shrink(0)
+					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+						ui.Text(c, o.Name).FontSize(bodySize).Bold().SingleLine()
+						ui.Text(c, o.Description).FontSize(metaSize).TextColor(d.Muted).SingleLine()
+					})
+					actionButton(c, a.t("install.install")+" "+o.Name, "plus", secondary).OnClick(func() { a.Install(o.Name); a.invalidate() })
+				})
 			}
-			ui.Row(c.Key(o.Name)).Gap(14).Padding(5, 0).Children(func() {
-				ui.Box(c).Size(42, 42).Radius(12).Background(d.AccentSoft).Center().Children(func() { ui.Icon(c, icons["terminal"]).FontSize(23).TextColor(d.Accent) })
-				ui.Column(c).Grow(1).Gap(6).Children(func() { ui.Text(c, o.Name).FontSize(copySize).Bold(); ui.Text(c, o.Description).TextColor(d.Muted) })
-				actionButton(c, a.t("install.install")+" "+o.Name, "plus", secondary).OnClick(func() { a.Install(o.Name); a.invalidate() })
-			})
-		}
+		})
 	})
 }
