@@ -2,9 +2,13 @@
  [Parameter(Mandatory=$true)][string]$Executable,
  [Parameter(Mandatory=$true)][string]$Output,
  [int]$SecondsPerPhase=4,
+ [string]$ExpectedSha256='',
  [switch]$StageToTemp
 )
 $ErrorActionPreference='Stop'
+# 记录被测二进制哈希，避免把旧候选的数据当成新候选；可选 -ExpectedSha256 强制校验。
+$sourceHash=(Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash.ToLowerInvariant()
+if($ExpectedSha256 -ne '' -and $sourceHash -ne $ExpectedSha256.ToLowerInvariant()){throw ('候选哈希不匹配：实际 '+$sourceHash+'，期望 '+$ExpectedSha256)}
 # 只采样本脚本启动的 demo；唯一数据目录避免读取或改动用户设置。
 Add-Type @'
 using System;
@@ -45,7 +49,7 @@ try {
   }
  }
  $summary=@($rows|Group-Object Phase|ForEach-Object{[pscustomobject]@{Phase=$_.Name;Samples=$_.Count;CPUPercentMean=($_.Group|Measure-Object CPUPercentSingleCore -Average).Average;WorkingSetMiBLast=$_.Group[-1].WorkingSetBytes/1MB;PrivateMiBLast=$_.Group[-1].PrivateBytes/1MB;ThreadsLast=$_.Group[-1].Threads;HandlesLast=$_.Group[-1].Handles}})
- $report=[pscustomobject]@{CapturedAt=[DateTime]::UtcNow.ToString('o');Executable=$launchPath;SourceExecutable=$Executable;StagedToTemp=[bool]$StageToTemp;OwnedPID=$proc.Id;StartupMs=$startupMs;StartupEndpoint='Start-Process 调用前至 MainWindowHandle 非零；不是首个可交互帧';Mode='仅 demo；toggle 是同一窗口隐藏/显示，不是新建多个实例';Summary=$summary;Samples=$rows}
+ $report=[pscustomobject]@{CapturedAt=[DateTime]::UtcNow.ToString('o');Executable=$launchPath;SourceExecutable=$Executable;SourceSha256=$sourceHash;StagedToTemp=[bool]$StageToTemp;OwnedPID=$proc.Id;StartupMs=$startupMs;StartupEndpoint='Start-Process 调用前至 MainWindowHandle 非零；不是首个可交互帧';Mode='仅 demo；toggle 是同一窗口隐藏/显示，不是新建多个实例';Summary=$summary;Samples=$rows}
  $json=$report|ConvertTo-Json -Depth 6
  [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Output))|Out-Null
  [IO.File]::WriteAllText($Output,$json,[Text.UTF8Encoding]::new($false))

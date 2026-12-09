@@ -30,19 +30,26 @@ func BenchmarkWorkbench(b *testing.B) {
 	}
 }
 func BenchmarkResourceSnapshot(b *testing.B) {
-	a := benchmarkApp(50)
-	for i := range a.Distros {
-		a.Distros[i].State = wsl.Running
-	}
-	r := map[string]wsl.Resources{}
-	for _, d := range a.Distros {
-		r[d.Name] = wsl.Resources{Memory: "MemTotal: 8388608 kB\nMemAvailable: 6291456 kB", Disk: "Filesystem Size Used Avail Use% Mounted\n/dev/sdc 256G 18G 238G 8% /", Load: "0.12 0.08 0.04 1/100 123"}
-	}
-	snapshot := Snapshot{Distros: a.Distros, Resources: r}
-	a.ApplySnapshot(snapshot)
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		a.ApplySnapshot(snapshot)
+	for _, n := range []int{10, 50, 200} {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			a := benchmarkApp(n)
+			for i := range a.Distros {
+				a.Distros[i].State = wsl.Running
+			}
+			r := map[string]wsl.Resources{}
+			for _, d := range a.Distros {
+				r[d.Name] = wsl.Resources{Memory: "MemTotal: 8388608 kB\nMemAvailable: 6291456 kB", Disk: "Filesystem Size Used Avail Use% Mounted\n/dev/sdc 256G 18G 238G 8% /", Load: "0.12 0.08 0.04 1/100 123"}
+			}
+			snapshot := Snapshot{Distros: a.Distros, Resources: r}
+			a.ApplySnapshot(snapshot)
+			b.ReportAllocs()
+			b.ResetTimer()
+			// 每轮都是“无变化”的稳态快照：这正是 5 秒轮询里最常见的路径。
+			for b.Loop() {
+				if a.ApplySnapshot(snapshot) {
+					b.Fatal("无变化快照仍要求重绘")
+				}
+			}
+		})
 	}
 }
