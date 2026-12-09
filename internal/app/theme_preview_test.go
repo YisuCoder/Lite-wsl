@@ -34,7 +34,7 @@ func TestExportThemePreviews(t *testing.T) {
 				a.SetThemeID(id)
 				name := fmt.Sprintf("theme-%s-%dx%d", id, size[0], size[1])
 				tt := ui.NewTesterWith(a.View, size[0], size[1], ui.TesterOptions{Dark: true})
-				tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
+				tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 				f, err := os.Create(filepath.Join(dir, name+".png"))
 				if err != nil {
 					t.Fatal(err)
@@ -50,10 +50,11 @@ func TestExportThemePreviews(t *testing.T) {
 		}
 	}
 	t.Run("one-dark-pro-narrow", func(t *testing.T) {
-		a := fixture(t)
+		a := previewApp(t)
+		a.Page = "distros"
 		a.SetThemeID("one-dark-pro")
 		tt := ui.NewTesterWith(a.View, 800, 600, ui.TesterOptions{Dark: true})
-		tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
+		tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 		f, err := os.Create(filepath.Join(dir, "theme-one-dark-pro-800x600.png"))
 		if err != nil {
 			t.Fatal(err)
@@ -70,7 +71,7 @@ func TestExportThemePreviews(t *testing.T) {
 		a := fixture(t)
 		a.Page = "settings"
 		tt := ui.NewTesterWith(a.View, 1200, 1000, ui.TesterOptions{Dark: true})
-		tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
+		tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 		f, err := os.Create(filepath.Join(dir, "settings-themes-1200x1000.png"))
 		if err != nil {
 			t.Fatal(err)

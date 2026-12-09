@@ -82,7 +82,11 @@ func main() {
 			mygo.Theme.SetSource(mygo.ThemeSystem)
 			return
 		}
-		mygo.Theme.SetSource(themeSource(name))
+		if theme.IsDark(name, mygo.Theme.IsDark()) {
+			mygo.Theme.SetSource(mygo.ThemeDark)
+		} else {
+			mygo.Theme.SetSource(mygo.ThemeLight)
+		}
 	}
 	a.SystemDark = mygo.Theme.IsDark
 	a.ApplyTheme()
@@ -303,19 +307,7 @@ func shouldHideOnClose(closeToTray, trayAvailable, quitting bool) bool {
 	return closeToTray && trayAvailable && !quitting
 }
 
-// themeSource 在任何 App 就绪检查之前就能决定原生外观来源。
-// 固定主题按自身深浅选择，system 交给 MyGo 跟随系统。
-func themeSource(name string) mygo.ThemeSource {
-	if name == "system" {
-		return mygo.ThemeSystem
-	}
-	if theme.IsDark(name, false) {
-		return mygo.ThemeDark
-	}
-	return mygo.ThemeLight
-}
-
 // mainWindowOptions 保留系统窗口边缘、阴影和原生窗口按钮，仅由 View 绘制标题栏内容。
 func mainWindowOptions(a *app.App) mygo.WindowOptions {
-	return mygo.WindowOptions{Title: "Lite WSL", TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 36, Width: 1200, Height: 840, Content: ui.View(a.View)}
+	return mygo.WindowOptions{Title: "Lite WSL", TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 44, Width: 1200, Height: 840, Content: ui.View(a.View)}
 }

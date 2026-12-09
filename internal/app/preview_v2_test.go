@@ -23,7 +23,7 @@ func TestWorkbenchV2Previews(t *testing.T) {
 	}
 	render := func(t *testing.T, name string, a *App, w, h int, dark bool) {
 		tt := ui.NewTesterWith(a.View, w, h, ui.TesterOptions{Dark: dark})
-		tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
+		tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 		f, e := os.Create(filepath.Join(dir, name+".png"))
 		if e != nil {
 			t.Fatal(e)

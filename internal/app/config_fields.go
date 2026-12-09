@@ -28,7 +28,7 @@ func (a *App) viewStructuredDistro(c *ui.Context) {
 		notice(c, a.t("conf.readFirst"), false)
 		return
 	}
-	ui.Text(c, a.t("conf.structuredHint")).FontSize(12).TextColor(design(c).Muted)
+	ui.Text(c, a.t("conf.structuredHint")).FontSize(metaSize).TextColor(design(c).Muted)
 	x, ok := a.SelectedDistro()
 	if ok && x.Version == 2 {
 		a.configBool(c, "systemd", a.t("conf.systemdHint"), "boot", "systemd")
@@ -66,6 +66,6 @@ func (a *App) configBool(c *ui.Context, label, hint, section, key string) {
 		}
 	}
 	if hint != "" {
-		ui.Text(c, hint).FontSize(12).TextColor(design(c).Muted)
+		ui.Text(c, hint).FontSize(captionSize).TextColor(design(c).Muted)
 	}
 }

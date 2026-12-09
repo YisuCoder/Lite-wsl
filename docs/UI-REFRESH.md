@@ -29,8 +29,7 @@
 | --- | --- |
 | `internal/app/design.go` | 设计 token、按钮、图标按钮、面板、表单、标签页、提示和徽标样式 |
 | `internal/app/icons.go` | 自有 SVG 线形图标，统一视口与线宽 |
-| `internal/app/theme.go` | 解析 6 套主题与深浅模式，映射到 MyGo 主题 |
-| `internal/theme/` | 主题类型、内置中性主题、生成脚本与生成表 |
+| `internal/app/theme.go` | 将设计 token 应用到 MyGo 浅深主题 |
 | `internal/app/state.go` | 筛选、详情/动作弹层、页面标签与任务展开状态 |
 | `internal/app/view.go` | 主框架、侧栏、页头、确认弹层与紧凑任务栏 |
 | `internal/app/view_distros.go` | 发行版卡片、搜索筛选、空态、更多菜单、详情配置弹层 |
@@ -78,7 +77,7 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go list -tags mygo_nowebview \
 - 原有注销确认、全局关闭影响提示、任务失败、在线安装、设置持久化、停止态配置确认、自定义动作、任务取消测试继续通过。
 - Windows 构建成功：`dist/lite-wsl.exe` 为 PE32+ Windows GUI x86-64，约 17 MiB。
 - 构建文件清单选中 `webview2_env_off.go`，排除 `webview2_env.go`；固定版本前者定义 `webViewBuilt = false`。
-- 当前候选 SHA-256：`1628e065ba13e71a6de081288ebe73135d7158beb4a5eab72956f907d86cf10c`（`dist/candidate/lite-wsl.exe`）。
+- 本轮构建 SHA-256：`66485df52748fe209f1bba9fbd034ea6e1278488dba067f31caa1939eddcedb8`。
 
 ## 验证边界
 
@@ -94,27 +93,9 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go list -tags mygo_nowebview \
 - 页面标题与刷新/导入/安装按钮仍在标题栏下方的原 header 内，不与标题栏重复。
 - `TestApplicationTitleBarLayout` 覆盖 Windows 标准按钮、rail、更高标题栏、零占用与负值；`TestTitleBarBrandAndNativeButtonReservation` 用 `ui.Tester.SetTitleBar(ui.TitleBar{Height:36, Right:138})` 注入非零按钮占用，断言拖动区右边界不超过 `width-138`、品牌只出现一次且不与原生按钮区重叠；`TestMainWindowKeepsNativeFrameWithHiddenTitleBar` 防回归 `Frameless`/`HideWindowButtons`。
 
+## V3 前端视觉与交互重构（P0–P2）
 
-## 主题系统（当前检查点）
-
-- `Settings.Theme` 支持 `system`、`light`、`dark` 和 6 个固定 ID：`one-dark-pro`（默认）、`catppuccin-mocha`、`nord`、`gruvbox-dark`、`tokyo-night`、`dracula`；未知 ID 回退 `one-dark-pro`。
-- 色值来自 `docs/classic-themes.json`，由 `go run ./internal/theme/gen` 生成 `internal/theme/themes_gen.go`，运行时不解析 JSON。One Dark Pro 的强调色保持经典蓝 `#61afef`，不使用 Tern 提取表中的黄色。
-- `docs/tern-themes.json` 仅作研究资料保留，不参与构建或运行时。`NOTICE` 已注明配色参考来源，未复制代码、字体、图标或 CSS。
-- 设计令牌：chrome 13px、meta 12px、caption 11px、正文 14px；控件 28/32；圆角 6/8/12；边框为发丝线。`Hover` 为文字色 6% 叠加，`Pressed` 12%，`AccentSoft` 为强调色 12%（浅）/18%（深）叠加，全部由 sRGB 混合计算；主按钮文字按强调色对比度自动取黑或白；次要文字与状态色在页面和卡片背景上不足 4.5:1 时向主文字混合。
-- 设置页只展示 3 个模式卡片 + 6 张经典主题卡片，四色色板、深浅徽标、选中描边，一屏可比较；切换立即生效并写入设置文件。
-- 测试：`TestOneDarkProIsDefaultAndSystemFollowsAppearance`、`TestThemeSwitchPersistsAndReloads`、`TestInvalidThemeFallsBackToDefault`、`TestClassicThemeContrast`、`TestThemePickerShowsSixCardsAndSwitches`、`TestThemePickerFitsNarrowWindow`、`TestThemeSourceBeforeAppReady`，以及主题数据与 JSON 一致性测试。
-
-### 主题截图
-
-| 文件（`dist/previews-v2/`） | 尺寸 | 内容 |
-| --- | --- | --- |
-| `theme-one-dark-pro-1200x840.png` | 1200 × 840 | 默认主题主页 |
-| `theme-catppuccin-mocha-1200x840.png` | 1200 × 840 | Catppuccin Mocha |
-| `theme-nord-1200x840.png` | 1200 × 840 | Nord |
-| `theme-gruvbox-dark-1200x840.png` | 1200 × 840 | Gruvbox Dark |
-| `theme-tokyo-night-1200x840.png` | 1200 × 840 | Tokyo Night |
-| `theme-dracula-1200x840.png` | 1200 × 840 | Dracula |
-| `theme-one-dark-pro-800x600.png` | 800 × 600 | 默认主题窄窗 |
-| `settings-themes-1200x1000.png` | 1200 × 1000 | 主题选择器 |
-
-以上均为 `ui.NewTesterWith(a.View, ...).Image()`；真实 Windows 截图见 `dist/verification/titlebar-windows.png`（One Dark Pro + 原生窗口按钮）。
+- **P0 令牌与骨架**：`designTokens` 扩展 `BorderSubtle/Border/BorderStrong`、`HoverCanvas/HoverSidebar/HoverSurface`、`PressedSurface`、`Panel`、`DangerHover/DangerPressed/OnDanger`，所有悬停/按下/强调与语义浅底色均由 sRGB 混合生成，深色 Surface 悬停不再变暗；危险确认按钮改为 `dangerSolid`，修复悬停变蓝。尺寸收敛为 44px 单层集成顶栏、30px/r6 侧栏项、44px 单行列表、28px 表头（操作列 66px）、28px 常规按钮（弹窗/主表单 32px）、28px/r6 搜索框、26px 状态栏、r12 确认框。三层表面显式分离：`Sidebar` < `Canvas` < `Panel/Surface`。
+- **P1 工作台与详情**：移除底部“显示 N 个发行版”双底栏，计数移至顶栏标题旁；默认标识内联至名称右侧；运行/停止复用 `statusPill`（语义色 + 6px 圆点 + 11px 文字）；工具栏搜索框支持聚焦高亮与清空按钮，版本筛选改为文字下拉，全局关闭前加竖分隔线与危险悬停；详情改为底线式 tabs（`Padding(0,16)` + 2px Accent 下划线）、标题+状态胶囊+紧凑动作行+横向键值表（折叠空值）+2/3 格资源卡（微进度条 + Tooltip 解释）；窄窗 `<1100` 默认不自动打开详情，打开后左上角提供“← 返回发行版”，`<1000` rail 图标居中。
+- **P2 设置与主题**：外观模式改为右上角紧凑分段条；6 套经典主题卡片左对齐、1px Accent 选中、真实 46px 迷你窗口预览，移除重复“深色”标签；设置项改为 Linear 风格 `settingRow`（左侧标题+说明紧邻，右侧定宽：轮询 88px+“秒”、路径 320px），去掉 30×30 装饰图标盒，底部新增吸底保存/Dirty Bar 保证在 800×600 与 1200×840 下始终可见。
+- **V3 真实视图预览**：通过 `LITE_WSL_PREVIEW_DIR=dist/previews-v3 go test ./internal/app -run TestExportPreviewsV3 -count=1` 导出全部 6 套主题主页/设置、800×600 窄窗列表/详情/设置、危险确认、空态、任务态与浅色参考 PNG。

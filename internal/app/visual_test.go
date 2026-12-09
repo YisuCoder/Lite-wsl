@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"lite-wsl/internal/tasks"
+	"lite-wsl/internal/theme"
 	"lite-wsl/internal/wsl"
 )
 
@@ -65,7 +68,7 @@ func TestExportPreviews(t *testing.T) {
 				a.AskLifecycle("unregister", a.Distros[1])
 			}
 			tt := ui.NewTesterWith(a.View, int(scene.width), int(scene.height), ui.TesterOptions{Dark: scene.dark})
-			tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
+			tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 			if !tt.HasText("Lite WSL") {
 				t.Fatal("应用未渲染")
 			}
@@ -197,4 +200,231 @@ func TestFilterKeepsSelectionValid(t *testing.T) {
 	if a.Selected != selected {
 		t.Fatalf("筛选后选择仍为 %q，但第一行是 %q", a.Selected, selected)
 	}
+}
+
+func TestNarrowWindowDefaultsToListAndHasBackButton(t *testing.T) {
+	a := previewApp(t)
+	tt := ui.NewTester(a.View, 800, 600)
+	tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
+	if a.DetailOpen {
+		t.Fatal("窄窗 <1100 启动不应自动打开详情")
+	}
+	if !tt.HasText("Ubuntu") || !tt.HasText("Debian") {
+		t.Fatal("窄窗启动应直接显示发行版列表")
+	}
+	// 检查 800px rail 导航项在 56px 侧栏内水平居中。
+	nav, ok := tt.AccessByRole(ui.RoleButton, "发行版")
+	if !ok {
+		t.Fatal("未找到侧栏导航项")
+	}
+	center := nav.Bounds.X + nav.Bounds.W/2
+	if center < 26 || center > 30 {
+		t.Fatalf("rail 导航按钮未在 56px 侧栏内居中: %+v", nav.Bounds)
+	}
+	click(t, tt, "更多操作 Ubuntu")
+	click(t, tt, "发行版详情")
+	if !a.DetailOpen {
+		t.Fatal("点击详情未打开")
+	}
+	back, ok := tt.Access("返回发行版")
+	if !ok {
+		t.Fatal("窄窗详情缺少“返回发行版”入口")
+	}
+	if back.Bounds.X > 180 || back.Bounds.Y > 100 {
+		t.Fatalf("返回按钮不在详情左上角: %+v", back.Bounds)
+	}
+	click(t, tt, "返回发行版")
+	if a.DetailOpen {
+		t.Fatal("点击返回未关闭详情")
+	}
+	if !tt.HasText("Debian") {
+		t.Fatal("返回后未恢复发行版列表")
+	}
+}
+
+func TestDangerConfirmButtonStaysDangerOnHover(t *testing.T) {
+	a := previewApp(t)
+	a.SetThemeID("one-dark-pro")
+	a.AskLifecycle("unregister", a.Distros[1])
+	tt := ui.NewTesterWith(a.View, 1200, 840, ui.TesterOptions{Dark: true})
+	tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
+	btn, ok := tt.Access("确认注销")
+	if !ok {
+		t.Fatal("未找到危险确认按钮")
+	}
+	tObj, _ := theme.Lookup("one-dark-pro")
+	tok := tokensFor(tObj, true)
+	sampleX := int(btn.Bounds.X + 4)
+	sampleY := int(btn.Bounds.Y + btn.Bounds.H/2)
+	normal := pixel(t, tt, sampleX, sampleY)
+	if normal != tok.Danger {
+		t.Fatalf("危险确认按钮默认颜色错误: got=%+v want=%+v", normal, tok.Danger)
+	}
+	tt.Move(btn.Bounds.X+btn.Bounds.W/2, btn.Bounds.Y+btn.Bounds.H/2)
+	tt.Frame()
+	hovered := pixel(t, tt, sampleX, sampleY)
+	if hovered != tok.DangerHover {
+		t.Fatalf("危险确认按钮悬停颜色错误: got=%+v want=%+v (accent=%+v)", hovered, tok.DangerHover, tok.Accent)
+	}
+	if hovered == tok.Accent || hovered == tok.AccentPressed {
+		t.Fatalf("危险确认按钮悬停不应变蓝: %+v", hovered)
+	}
+}
+
+func TestSettingsSaveButtonAlwaysVisible(t *testing.T) {
+	for _, size := range [][2]int{{800, 600}, {1200, 840}} {
+		a := previewApp(t)
+		a.Page = "settings"
+		tt := ui.NewTesterWith(a.View, size[0], size[1], ui.TesterOptions{Dark: true})
+		tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
+		save, ok := tt.Access("保存设置")
+		if !ok {
+			t.Fatalf("%dx%d 未找到保存设置按钮", size[0], size[1])
+		}
+		if save.Bounds.Y < 0 || save.Bounds.Y+save.Bounds.H > float32(size[1]) {
+			t.Fatalf("%dx%d 保存按钮滚出视口: %+v", size[0], size[1], save.Bounds)
+		}
+		a.SettingsPoll = "12"
+		tt.Frame()
+		if !tt.HasText("有未保存的修改") || !tt.HasText("还原") {
+			t.Fatalf("%dx%d 未展示未保存 Dirty Bar", size[0], size[1])
+		}
+		click(t, tt, "还原")
+		if a.SettingsPoll == "12" {
+			t.Fatalf("%dx%d 还原按钮未恢复轮询值", size[0], size[1])
+		}
+	}
+}
+
+func TestSearchClearButtonResetsQuery(t *testing.T) {
+	a := previewApp(t)
+	tt := ui.NewTester(a.View, 1200, 840)
+	click(t, tt, "搜索发行版")
+	tt.Type("Deb")
+	tt.Frame()
+	if tt.HasText("Ubuntu") || !tt.HasText("Debian") {
+		t.Fatal("搜索过滤未生效")
+	}
+	click(t, tt, "清空搜索")
+	if a.Query != "" || !tt.HasText("Ubuntu") {
+		t.Fatal("清空搜索按钮未恢复完整列表")
+	}
+}
+
+// TestExportPreviewsV3 导出 P0–P2 重构后的真实 ui.View 预览集到 LITE_WSL_PREVIEW_DIR。
+func TestExportPreviewsV3(t *testing.T) {
+	dir := os.Getenv("LITE_WSL_PREVIEW_DIR")
+	if dir == "" {
+		t.Skip("设置 LITE_WSL_PREVIEW_DIR 可导出 V3 真实 View PNG")
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	save := func(t *testing.T, name string, a *App, w, h int, dark bool) {
+		t.Helper()
+		tt := ui.NewTesterWith(a.View, w, h, ui.TesterOptions{Dark: dark})
+		tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
+		f, err := os.Create(filepath.Join(dir, name+".png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = png.Encode(f, tt.Image()); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		if err = f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	richApp := func(t *testing.T) *App {
+		t.Helper()
+		fb := &fakeBackend{distros: []wsl.Distro{
+			{Name: "Ubuntu", ID: "{6a19b5e4-2c1b-4c6e-9e3d-11aa22bb33cc}", Path: `D:\WSL\Ubuntu`, State: wsl.Running, Version: 2, Default: true},
+			{Name: "Debian", ID: "{9f02a4b1-71d2-4d30-a118-44cc55dd66ee}", Path: `D:\WSL\Debian`, State: wsl.Stopped, Version: 2},
+			{Name: "Ubuntu-Work", ID: "{3c87e2d9-8b4f-4a12-b55c-77ee88ff9900}", Path: `D:\WSL\Ubuntu-Work`, State: wsl.Running, Version: 2},
+			{Name: "ArchLinux", State: wsl.Stopped, Version: 2},
+		}}
+		a, _ := newTestApp(t, fb)
+		a.Backend = advancedFake{fb}
+		a.Resources = map[string]wsl.Resources{
+			"Ubuntu":      {Memory: "MemTotal:  8388608 kB\nMemAvailable:  5242880 kB", Disk: "Filesystem Size Used Avail Use% Mounted on\n/dev/sdc 256G 64G 192G 25% /", Load: "0.24 0.18 0.12 1/120 2048"},
+			"Ubuntu-Work": {Memory: "MemTotal:  8388608 kB\nMemAvailable:  6291456 kB", Disk: "Filesystem Size Used Avail Use% Mounted on\n/dev/sdd 128G 18G 110G 14% /", Load: "0.06 0.08 0.05 1/96 1024"},
+		}
+		a.RebuildResourceLabels()
+		return a
+	}
+
+	// 1. 六套经典主题各一张主页（含详情）与设置页（含主题选择）
+	for _, id := range theme.Classic {
+		t.Run("home-"+id, func(t *testing.T) {
+			a := richApp(t)
+			a.SetThemeID(id)
+			a.Select("Ubuntu")
+			a.DetailOpen = true
+			save(t, "theme-"+id+"-home-1200x840", a, 1200, 840, true)
+		})
+		t.Run("settings-"+id, func(t *testing.T) {
+			a := richApp(t)
+			a.SetThemeID(id)
+			a.Page = "settings"
+			save(t, "theme-"+id+"-settings-1200x840", a, 1200, 840, true)
+		})
+	}
+
+	// 2. one-dark-pro 800x600 窄窗（默认列表 + 居中 rail）与窄窗详情（含返回按钮）
+	t.Run("one-dark-pro-narrow-list", func(t *testing.T) {
+		a := richApp(t)
+		a.SetThemeID("one-dark-pro")
+		save(t, "one-dark-pro-narrow-800x600", a, 800, 600, true)
+	})
+	t.Run("one-dark-pro-narrow-detail", func(t *testing.T) {
+		a := richApp(t)
+		a.SetThemeID("one-dark-pro")
+		a.Select("Ubuntu")
+		a.DetailOpen = true
+		save(t, "one-dark-pro-narrow-detail-800x600", a, 800, 600, true)
+	})
+
+	// 3. 危险确认、空态、任务态、设置未保存窄窗与浅色参考
+	t.Run("danger-confirm", func(t *testing.T) {
+		a := richApp(t)
+		a.SetThemeID("one-dark-pro")
+		a.AskLifecycle("unregister", a.Distros[1])
+		save(t, "state-danger-confirm-1200x840", a, 1200, 840, true)
+	})
+	t.Run("empty-state", func(t *testing.T) {
+		a := richApp(t)
+		a.SetThemeID("one-dark-pro")
+		a.Distros = nil
+		save(t, "state-empty-1200x840", a, 1200, 840, true)
+	})
+	t.Run("task-running", func(t *testing.T) {
+		a := richApp(t)
+		a.SetThemeID("one-dark-pro")
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		_, _ = a.Tasks.Submit(ctx, "preview-v3", "import", "导入 Ubuntu-Dev", func(ctx context.Context, stage func(string)) error {
+			stage("正在导入 rootfs.tar（模拟任务）")
+			<-ctx.Done()
+			return ctx.Err()
+		})
+		waitTask(t, a, tasks.Running)
+		a.Page = "activity"
+		save(t, "state-task-running-1200x840", a, 1200, 840, true)
+	})
+	t.Run("settings-dirty-narrow", func(t *testing.T) {
+		a := richApp(t)
+		a.SetThemeID("one-dark-pro")
+		a.Page = "settings"
+		a.ensureSettingsBaseline()
+		a.SettingsPoll = "15"
+		save(t, "state-settings-dirty-800x600", a, 800, 600, true)
+	})
+	t.Run("light-home", func(t *testing.T) {
+		a := richApp(t)
+		a.SetThemeID("light")
+		a.Select("Ubuntu")
+		a.DetailOpen = true
+		save(t, "theme-light-home-1200x840", a, 1200, 840, false)
+	})
 }

@@ -1,8 +1,9 @@
 package app
 
 import (
-	"github.com/egoist/mygo/ui"
 	"testing"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestApplicationTitleBarLayout(t *testing.T) {
@@ -13,12 +14,13 @@ func TestApplicationTitleBarLayout(t *testing.T) {
 		height, side, right float32
 		rail                bool
 	}{
-		{"Windows 标准按钮", 1200, ui.TitleBar{Height: 36, Right: 138}, 36, 172, 138, false},
-		{"Windows rail", 800, ui.TitleBar{Height: 36, Right: 138}, 36, 56, 138, true},
+		{"Windows 标准按钮", 1200, ui.TitleBar{Height: 44, Right: 138}, 44, 172, 138, false},
+		{"Windows rail", 800, ui.TitleBar{Height: 44, Right: 138}, 44, 56, 138, true},
+		{"旧 36px 系统读数取 44px 最小高度", 1200, ui.TitleBar{Height: 36, Right: 138}, 44, 172, 138, false},
 		{"更高标题栏", 1200, ui.TitleBar{Height: 48, Right: 180}, 48, 172, 180, false},
-		{"Linux/headless 零占用", 1200, ui.TitleBar{}, 36, 172, 0, false},
-		{"零占用 rail", 800, ui.TitleBar{}, 36, 56, 0, true},
-		{"负值防御", 800, ui.TitleBar{Height: -1, Right: -10}, 36, 56, 0, true},
+		{"Linux/headless 零占用", 1200, ui.TitleBar{}, 44, 172, 0, false},
+		{"零占用 rail", 800, ui.TitleBar{}, 44, 56, 0, true},
+		{"负值防御", 800, ui.TitleBar{Height: -1, Right: -10}, 44, 56, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := applicationTitleBarLayout(tc.width, tc.bar)
@@ -28,6 +30,7 @@ func TestApplicationTitleBarLayout(t *testing.T) {
 		})
 	}
 }
+
 func TestTitleBarBrandAndNativeButtonReservation(t *testing.T) {
 	for _, width := range []int{800, 1200} {
 		for _, dark := range []bool{false, true} {
@@ -35,8 +38,8 @@ func TestTitleBarBrandAndNativeButtonReservation(t *testing.T) {
 				a := previewApp(t)
 				a.Lang = lang
 				tt := ui.NewTesterWith(a.View, width, 840, ui.TesterOptions{Dark: dark})
-				// v0.9.2 的 tester 可直接模拟原生标题栏按钮占用，无需伪造绘制按钮。
-				tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
+				// 模拟 Windows 原生标题栏按钮占用（138px 宽，44px 高）。
+				tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 				count := 0
 				for _, text := range tt.Texts() {
 					if text == "Lite WSL" {
@@ -53,24 +56,32 @@ func TestTitleBarBrandAndNativeButtonReservation(t *testing.T) {
 				if count != expected {
 					t.Fatalf("width=%d lang=%s dark=%v 品牌数量=%d", width, lang, dark, count)
 				}
-				// 检查实际渲染树的品牌边界，必须在侧栏和原生按钮区之前。
+				// 检查品牌在侧栏宽度和 44px 顶栏内。
 				for _, node := range tt.AccessAll() {
 					if node.Name == "Lite WSL" {
-						if node.Bounds.X+node.Bounds.W > sidebarWidth || node.Bounds.Y+node.Bounds.H > 36 {
+						if node.Bounds.X+node.Bounds.W > sidebarWidth || node.Bounds.Y+node.Bounds.H > titleBarHeight {
 							t.Fatalf("品牌越界: %+v", node.Bounds)
 						}
 					}
 				}
+				// 拖动区必须位于侧栏右侧、原生按钮预留区左侧、44px 顶栏高度内。
 				drag, ok := tt.AccessByRole(ui.RoleGroup, a.t("titlebar.drag"))
-				if !ok || drag.Bounds.X+drag.Bounds.W > float32(width)-138 || drag.Bounds.Y < 0 || drag.Bounds.Y+drag.Bounds.H > 36 {
-					t.Fatalf("原生按钮预留区被拖动控件覆盖: %+v", drag.Bounds)
+				if !ok || drag.Bounds.X < sidebarWidthFor(float32(width)) || drag.Bounds.X+drag.Bounds.W > float32(width)-138 || drag.Bounds.Y < 0 || drag.Bounds.Y+drag.Bounds.H > titleBarHeight {
+					t.Fatalf("拖动区越界或侵占原生按钮区: %+v", drag.Bounds)
 				}
-				if drag.Bounds.X != sidebarWidthFor(float32(width)) {
-					t.Fatalf("标题栏未与侧栏对齐: %+v", drag.Bounds)
-				}
-				label := a.t("header.install")
-				if node, ok := tt.Access(label); !ok || node.Bounds.Y < 36 {
-					t.Fatalf("页面操作挤入标题栏：%s %+v", label, node.Bounds)
+				// 单层集成顶栏：页面主操作在 44px 顶栏内，且不得进入右侧 138px 原生按钮预留区。
+				for _, key := range []string{"common.refresh", "header.import", "header.install"} {
+					label := a.t(key)
+					node, ok := tt.Access(label)
+					if !ok {
+						t.Fatalf("顶栏缺少控件 %s", label)
+					}
+					if node.Bounds.Y < 0 || node.Bounds.Y+node.Bounds.H > titleBarHeight {
+						t.Fatalf("顶栏控件不在单层 44px 顶栏内：%s %+v", label, node.Bounds)
+					}
+					if node.Bounds.X+node.Bounds.W > float32(width)-138 {
+						t.Fatalf("顶栏控件侵占原生按钮预留区：%s %+v", label, node.Bounds)
+					}
 				}
 			}
 		}

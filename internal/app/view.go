@@ -11,28 +11,29 @@ import (
 
 func (a *App) View(c *ui.Context) {
 	a.configureDesign(c)
+	d := design(c)
 	if c.Shortcut(0, ui.KeyF5) {
 		a.Refresh()
 	}
-	ui.Column(c).Fill().Children(func() {
+	ui.Column(c).Fill().Background(d.Canvas).Children(func() {
 		a.viewApplicationTitleBar(c)
-		ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+		ui.Row(c).Grow(1).FillWidth().MinHeight(0).Background(d.Canvas).Children(func() {
 			a.viewNavigation(c)
-			ui.Column(c).Grow(1).FillHeight().MinWidth(0).Children(func() {
-				a.viewHeader(c)
-				if a.Page == "distros" {
+			ui.Column(c).Grow(1).FillHeight().MinWidth(0).Background(d.Canvas).Children(func() {
+				switch a.Page {
+				case "distros":
 					a.viewDistros(c)
-				} else {
+				case "settings":
+					a.viewSettings(c)
+				default:
 					ui.Scroll(c.Key("page-scroll-" + a.Page)).Grow(1).Children(func() {
-						ui.Column(c).FillWidth().MaxWidth(1100).Padding(20).Gap(16).Children(func() {
+						ui.Column(c).FillWidth().MaxWidth(1040).Padding(pagePadding).Gap(16).Children(func() {
 							notice(c, a.Toast, false)
 							switch a.Page {
 							case "install":
 								a.viewInstall(c)
 							case "backup":
 								a.viewBackup(c)
-							case "settings":
-								a.viewSettings(c)
 							case "actions":
 								a.viewActions(c)
 							case "activity":
@@ -49,58 +50,62 @@ func (a *App) View(c *ui.Context) {
 		a.viewConfirm(c)
 	}
 }
+
 func (a *App) viewNavigation(c *ui.Context) {
 	d := design(c)
 	w, _ := c.Size()
 	rail := w < 1000
 	navWidth := sidebarWidthFor(w)
-	ui.Column(c).Width(navWidth).Shrink(0).FillHeight().Padding(8, 8).Gap(3).Background(d.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(d.Border).Children(func() {
-
+	ui.Column(c).Width(navWidth).Shrink(0).FillHeight().Padding(8, 8).Gap(2).Background(d.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(d.BorderSubtle).Children(func() {
 		if !rail {
-			ui.Text(c, a.t("nav.workspace")).FontSize(12).TextColor(d.Muted).Padding(6, 8, 7)
+			ui.Text(c, a.t("nav.workspace")).FontSize(captionSize).TextColor(d.Muted).Padding(4, 8, 6)
 		}
 		for _, page := range []string{"distros", "install", "backup", "actions", "activity"} {
 			a.navItem(c, page)
 		}
 		ui.Spacer(c)
-		separator(c)
+		ui.Box(c).Height(1).FillWidth().Margin(4, 0).Background(d.BorderSubtle)
 		a.navItem(c, "settings")
-
 	})
 }
+
 func (a *App) navItem(c *ui.Context, page string) {
 	d := design(c)
 	w, _ := c.Size()
+	rail := w < 1000
 	icon := page
 	if page == "activity" {
 		icon = "load"
 	}
-	e := ui.ButtonBase(c.Key("nav-"+page)).Label(a.t("nav."+page)).Tooltip(a.t("nav."+page)).Height(36).Justify(ui.Start).Gap(9).Padding(0, 9).Radius(5).TextColor(d.Muted)
+	e := ui.ButtonBase(c.Key("nav-" + page)).Label(a.t("nav." + page)).Tooltip(a.t("nav." + page)).
+		Height(navItemHeight).FillWidth().Radius(controlRadius).TextColor(d.Muted)
+	if rail {
+		e.Justify(ui.Center).Padding(0)
+	} else {
+		e.Justify(ui.Start).Gap(8).Padding(0, 8)
+	}
 	if a.Page == page {
 		e.Background(d.AccentSoft).TextColor(d.Text).AccessSelected(true)
 	} else if e.Hovered() {
-		e.Background(d.Hover).TextColor(d.Text)
+		e.Background(d.HoverSidebar).TextColor(d.Text)
 	}
 	e.Children(func() {
-		ui.Icon(c, icons[icon]).FontSize(17)
-		if w >= 1000 {
-			ui.Text(c, a.t("nav."+page)).FontSize(13)
+		ic := ui.Icon(c, icons[icon]).FontSize(iconMd)
+		if a.Page == page {
+			ic.TextColor(d.Accent)
+		}
+		if !rail {
+			ui.Text(c, a.t("nav."+page)).FontSize(bodySize).SingleLine()
 		}
 	}).OnClick(func() { a.Page = page; a.MoreDistro = ""; a.invalidate() })
 }
-func (a *App) viewHeader(c *ui.Context) {
-	d := design(c)
-	ui.Row(c).Height(56).Padding(0, 20).Gap(10).Background(d.Surface).BorderWidth(0, 0, 1, 0).BorderColor(d.Border).Children(func() {
-		ui.Text(c, a.t("page."+a.Page)).FontSize(titleSize).Bold()
-		ui.Spacer(c)
-		if a.Page == "distros" {
-			iconButton(c, a.t("common.refresh"), "refresh").OnClick(func() { a.Refresh(); a.invalidate() })
-			actionButton(c, a.t("backup.importTab"), "backup", secondary).Label(a.t("header.import")).OnClick(func() { a.Page = "backup"; a.BackupTab = 0 })
-			actionButton(c, a.t("header.install"), "plus", primary).OnClick(func() { a.Page = "install" })
-		} else if a.Page == "install" {
-			actionButton(c, a.t("install.online"), "refresh", secondary).OnClick(func() { a.RefreshOnline(); a.invalidate() })
-		}
-	})
+
+func isDangerConfirm(kind string) bool {
+	switch kind {
+	case "unregister", "shutdown", "stop", "restart", "clearglobal", "clearconf":
+		return true
+	}
+	return false
 }
 
 func (a *App) viewConfirm(c *ui.Context) {
@@ -108,69 +113,70 @@ func (a *App) viewConfirm(c *ui.Context) {
 	open := true
 	ui.DialogBase(c.Key("confirmation"), &open, func(backdrop, p ui.Element) {
 		d := design(c)
-		backdrop.Background(ui.RGBA(5, 8, 18, 0.62))
-		p.Width(500).MaxWidthPercent(90).Padding(28).Gap(18).Radius(18).Background(d.Surface).Border(1, d.Border).Shadow(0, 18, 50, 0, ui.RGBA(0, 0, 0, 0.25))
-		ui.Row(c).Gap(14).Children(func() {
-			ui.Box(c).Size(42, 42).Radius(12).Background(d.DangerSoft).Center().Children(func() { ui.Icon(c, icons["alert"]).FontSize(23).TextColor(d.Danger) })
-			ui.Column(c).Grow(1).Gap(4).Children(func() {
+		backdrop.Background(ui.RGBA(5, 8, 18, 0.58))
+		p.Width(460).MaxWidthPercent(90).Padding(22).Gap(14).Radius(dialogRadius).Background(d.Panel).Border(1, d.BorderStrong).Shadow(0, 16, 44, 0, ui.RGBA(0, 0, 0, 0.28))
+		ui.Row(c).Gap(12).Children(func() {
+			ui.Box(c).Size(32, 32).Radius(cardRadius).Background(d.DangerSoft).Center().Shrink(0).Children(func() {
+				ui.Icon(c, icons["alert"]).FontSize(iconLg).TextColor(d.Danger)
+			})
+			ui.Column(c).Grow(1).Gap(2).Children(func() {
 				title := a.t("confirm.title")
 				if cf.Kind == "unregister" {
 					title = a.t("confirm.unregister.title")
 				}
-				ui.Text(c, title).FontSize(20).Bold()
+				ui.Text(c, title).FontSize(titleSize).Bold()
 				ui.Text(c, a.t("confirm.caution")).FontSize(captionSize).TextColor(d.Muted)
 			})
 		})
+		body := func(s string) {
+			ui.Text(c, s).FontSize(bodySize).TextColor(d.Text)
+		}
 		switch cf.Kind {
 		case "unregister":
-			ui.Text(c, a.t("confirm.unregister.body", cf.Distro.Name))
+			body(a.t("confirm.unregister.body", cf.Distro.Name))
 			field(c, "unregister-name", a.t("confirm.nameField"), "", &cf.Input)
 		case "shutdown":
-			ui.Text(c, a.t("confirm.shutdown.body"))
+			body(a.t("confirm.shutdown.body"))
 		case "stop":
-			ui.Text(c, a.t("confirm.stop.body", cf.Distro.Name))
+			body(a.t("confirm.stop.body", cf.Distro.Name))
 		case "restart":
-			ui.Text(c, a.t("confirm.restart.body", cf.Distro.Name))
+			body(a.t("confirm.restart.body", cf.Distro.Name))
 		case "readconf":
-			ui.Text(c, a.t("settings.confirmStartRead", cf.Distro.Name))
+			body(a.t("settings.confirmStartRead", cf.Distro.Name))
 		case "manage":
-			ui.Text(c, a.t("manage.confirm", cf.Distro.Name, cf.Input, cf.Text))
+			body(a.t("manage.confirm", cf.Distro.Name, cf.Input, cf.Text))
 		case "clearglobal":
-			ui.Text(c, a.t("conf.clearGlobal"))
+			body(a.t("conf.clearGlobal"))
 		case "clearconf":
-			ui.Text(c, a.t("conf.clearConfirm"))
+			body(a.t("conf.clearConfirm"))
 		case "writeconf":
-			ui.Text(c, a.t("settings.confirmStartWrite", cf.Distro.Name))
+			body(a.t("settings.confirmStartWrite", cf.Distro.Name))
 		case "action":
 			for _, x := range a.Actions.List() {
 				if x.ID == cf.Input {
-					ui.Text(c, a.t("actions.confirmRun", cf.Distro.Name, x.Name))
+					body(a.t("actions.confirmRun", cf.Distro.Name, x.Name))
 				}
 			}
 		case "taskcancel":
 			if task, ok := a.Tasks.Task(cf.Input); ok {
-				ui.Text(c, a.t("confirm.cancelTask", task.Title))
+				body(a.t("confirm.cancelTask", task.Title))
 			}
 		case "quit":
-			ui.Text(c, a.t("quit.busy"))
+			body(a.t("quit.busy"))
 		}
 		notice(c, cf.Err, true)
 		separator(c)
-		ui.Row(c).Gap(10).Justify(ui.End).Children(func() {
-			actionButton(c, a.t("common.cancel"), "", secondary).OnClick(func() { a.Confirm = nil; a.invalidate() })
+		ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
+			actionButton(c, a.t("common.cancel"), "", secondary).Height(largeControl).OnClick(func() { a.Confirm = nil; a.invalidate() })
 			label := a.t("common.confirm")
 			if cf.Kind == "unregister" {
 				label = a.t("confirm.unregister.action")
 			}
-			confirm := actionButton(c, label, "", primary)
-			if cf.Kind == "unregister" || cf.Kind == "shutdown" || cf.Kind == "stop" || cf.Kind == "restart" {
-				color := d.Danger
-				if confirm.Hovered() {
-					color = d.AccentPressed
-				}
-				confirm.Background(color).Border(1, color)
+			kind := primary
+			if isDangerConfirm(cf.Kind) {
+				kind = dangerSolid
 			}
-			confirm.OnClick(func() { a.ConfirmRun(); a.invalidate() })
+			actionButton(c, label, "", kind).Height(largeControl).OnClick(func() { a.ConfirmRun(); a.invalidate() })
 		})
 	})
 	if !open {
@@ -193,55 +199,108 @@ func (a *App) viewTasks(c *ui.Context) {
 			failed++
 		}
 	}
-	ui.Row(c).Height(34).Padding(0, 16).Gap(8).Background(d.Sidebar).BorderWidth(1, 0, 0, 0).BorderColor(d.Border).Children(func() {
+	ui.Row(c).Height(statusBarHeight).Shrink(0).Padding(0, 14).Gap(8).Background(d.Sidebar).BorderWidth(1, 0, 0, 0).BorderColor(d.BorderSubtle).Children(func() {
+		dotColor := d.Success
 		text := a.t("status.ready")
 		if a.Loading {
+			dotColor = d.Accent
 			text = a.t("status.loading")
 		}
 		if a.Demo {
+			dotColor = d.Accent
 			text = a.t("status.demo")
 		}
 		if a.ListErr != "" {
+			dotColor = d.Danger
 			text = a.t("status.wslMissing")
 		}
-		ui.Text(c, text).FontSize(12).TextColor(d.Muted)
+		ui.Box(c).Size(6, 6).Radius(3).Background(dotColor).Shrink(0)
+		ui.Text(c, text).FontSize(captionSize).TextColor(d.Muted).SingleLine().Shrink(0)
 		if len(list) > 0 {
 			last := list[len(list)-1]
 			value := last.Title + " · " + a.stateText(last.State)
 			if last.Err != "" {
 				value += " · " + last.Err
 			}
-			ui.Text(c, value).FontSize(12).TextColor(d.Muted).Grow(1).SingleLine().Tooltip(value)
+			ui.Text(c, value).FontSize(captionSize).TextColor(d.Muted).Grow(1).SingleLine().Tooltip(value)
 			if active > 0 {
-				iconButton(c, a.t("task.cancel")+" "+last.Title, "close").OnClick(func() { a.Confirm = &Confirm{Kind: "taskcancel", Input: last.ID} })
+				cancelBtn := ui.ButtonBase(c).Label(a.t("task.cancel")+" "+last.Title).Tooltip(a.t("task.cancel")+" "+last.Title).
+					Size(20, 20).Center().Radius(4).TextColor(d.Muted)
+				if cancelBtn.Hovered() {
+					cancelBtn.Background(d.DangerSoft).TextColor(d.Danger)
+				}
+				cancelBtn.Children(func() { ui.Icon(c, icons["close"]).FontSize(iconXs) }).OnClick(func() {
+					a.Confirm = &Confirm{Kind: "taskcancel", Input: last.ID}
+				})
 			}
 		} else {
 			ui.Spacer(c)
 		}
-		actionButton(c, a.t("status.tasks")+fmt.Sprintf("  %d / %d", active, failed), "load", ghost).Height(28).OnClick(func() { a.Page = "activity" })
+		taskBtn := ui.ButtonBase(c).Label(a.t("status.tasks")+fmt.Sprintf("  %d / %d", active, failed)).
+			Height(20).Padding(0, 6).Gap(5).Radius(4).FontSize(captionSize).TextColor(d.Muted)
+		if taskBtn.Hovered() {
+			taskBtn.Background(d.HoverSidebar).TextColor(d.Text)
+		}
+		taskBtn.Children(func() {
+			ui.Icon(c, icons["load"]).FontSize(iconXs)
+			ui.Text(c, a.t("status.tasks")+fmt.Sprintf(" %d / %d", active, failed)).SingleLine()
+		}).OnClick(func() { a.Page = "activity" })
 	})
 }
+
 func (a *App) viewActivity(c *ui.Context) {
 	d := design(c)
 	list := a.Tasks.Snapshot()
-	sectionHeading(c, a.t("nav.activity"), a.t("task.cancelHint"), "load")
-	actionButton(c, a.t("task.clear"), "check", secondary).OnClick(func() { a.Tasks.ClearFinished() })
+	ui.Row(c).Gap(12).Children(func() {
+		sectionHeading(c, a.t("nav.activity"), a.t("task.cancelHint"), "")
+		actionButton(c, a.t("task.clear"), "check", secondary).OnClick(func() { a.Tasks.ClearFinished() })
+	})
 	if len(list) == 0 {
-		ui.Text(c, a.t("task.none")).TextColor(d.Muted)
-	}
-	for i := len(list) - 1; i >= 0; i-- {
-		t := list[i]
 		panel(c).Children(func() {
-			ui.Text(c, t.Title).Bold()
-			ui.Text(c, a.stateText(t.State)+" · "+t.Stage)
-			if t.Err != "" {
-				notice(c, t.Err, true)
-			}
-			if t.Cancel != nil {
-				actionButton(c, a.t("task.cancel")+" "+t.Title, "close", secondary).OnClick(func() { a.Confirm = &Confirm{Kind: "taskcancel", Input: t.ID} })
-			}
+			ui.Column(c).Padding(24, 12).Center().Gap(8).Children(func() {
+				ui.Icon(c, icons["load"]).FontSize(iconEmpty).TextColor(d.Muted)
+				ui.Text(c, a.t("task.none")).FontSize(bodySize).TextColor(d.Muted)
+			})
 		})
+		return
 	}
+	settingGroup(c).Children(func() {
+		for idx, i := 0, len(list)-1; i >= 0; i-- {
+			t := list[i]
+			if idx > 0 {
+				separator(c)
+			}
+			idx++
+			fg, bg := d.Muted, mix(d.Canvas, d.Text, 0.06)
+			switch t.State {
+			case tasks.Running:
+				fg, bg = d.Accent, d.AccentSoft
+			case tasks.Succeeded:
+				fg, bg = d.Success, d.SuccessSoft
+			case tasks.Failed:
+				fg, bg = d.Danger, d.DangerSoft
+			case tasks.Pending:
+				fg, bg = d.Warning, d.WarningSoft
+			}
+			ui.Column(c.Key(t.ID)).Padding(12, 16).Gap(8).Children(func() {
+				ui.Row(c).Gap(8).Children(func() {
+					ui.Text(c, t.Title).FontSize(bodySize).Bold().Grow(1).SingleLine()
+					badge(c, a.stateText(t.State), fg, bg)
+					if t.Cancel != nil {
+						actionButton(c, a.t("task.cancel")+" "+t.Title, "close", destructive).OnClick(func() {
+							a.Confirm = &Confirm{Kind: "taskcancel", Input: t.ID}
+						})
+					}
+				})
+				if t.Stage != "" {
+					ui.Text(c, t.Stage).FontSize(metaSize).TextColor(d.Muted)
+				}
+				if t.Err != "" {
+					notice(c, t.Err, true)
+				}
+			})
+		}
+	})
 }
 
 func (a *App) stateText(s tasks.State) string {
@@ -257,6 +316,7 @@ func (a *App) stateText(s tasks.State) string {
 	}
 	return a.t("task.running")
 }
+
 func (a *App) stateLabel(s string) string {
 	switch s {
 	case "running":
@@ -268,6 +328,7 @@ func (a *App) stateLabel(s string) string {
 	}
 	return a.t("distro.unknown")
 }
+
 func (a *App) filteredDistros() []int {
 	q := strings.ToLower(strings.TrimSpace(a.Query))
 	var out []int
