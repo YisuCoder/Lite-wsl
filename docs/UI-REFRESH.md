@@ -44,17 +44,23 @@
 
 | 文件（相对项目根目录） | 尺寸 | 内容 |
 | --- | --- | --- |
+| `dist/previews/distros-one-dark-pro.png` | 1440 × 1000 | 主页面，One Dark Pro（默认） |
+| `dist/previews/distros-catppuccin-mocha.png` | 1440 × 1000 | 主页面，Catppuccin Mocha |
+| `dist/previews/distros-nord.png` | 1440 × 1000 | 主页面，Nord |
+| `dist/previews/distros-gruvbox-dark.png` | 1440 × 1000 | 主页面，Gruvbox Dark |
+| `dist/previews/distros-tokyo-night.png` | 1440 × 1000 | 主页面，Tokyo Night |
+| `dist/previews/distros-dracula.png` | 1440 × 1000 | 主页面，Dracula |
 | `dist/previews/distros-light.png` | 1440 × 1000 | 主页面浅色 |
-| `dist/previews/distros-dark.png` | 1440 × 1000 | 主页面深色 |
+| `dist/previews/settings-one-dark-pro.png` | 1440 × 1180 | 设置，One Dark Pro |
+| `dist/previews/settings-global.png` | 1440 × 1180 | WSL 全局配置与网络模式下拉 |
 | `dist/previews/settings-light.png` | 1440 × 1180 | 设置浅色 |
-| `dist/previews/settings-dark.png` | 1440 × 1180 | 设置深色 |
 | `dist/previews/distros-narrow.png` | 1000 × 900 | 主页面窄窗 |
 | `dist/previews/backup-light.png` | 1440 × 1000 | 导入表单 |
 | `dist/previews/install-dark.png` | 1440 × 1000 | 在线安装目录 |
 | `dist/previews/actions-light.png` | 1440 × 1000 | 动作库与导入导出 |
 | `dist/previews/confirm-dark.png` | 1440 × 1000 | 注销确认弹层 |
 
-已直接查看主页面浅深色、设置浅深色、窄窗、备份和确认弹层 PNG。发现并修正了名称居中、主题图标缺失、深色主按钮对比度和语言切换延迟。
+已直接查看 6 套主题主页、浅色设置、全局配置与真实 Windows 截图。主题文件 SHA-256 两两不同；真实窗口截图见下节。
 
 字体：当前 Linux/WSL 环境具备 Noto Sans CJK SC，图片中文正常显示；Windows 字体顺序为 Segoe UI、Microsoft YaHei UI，再回退 Noto Sans CJK SC。所有图标均为 SVG，不依赖 emoji 字体。
 
@@ -72,12 +78,12 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go list -tags mygo_nowebview \
 ```
 
 - 格式检查无输出；vet、全量测试、相关包 race 均通过。
-- PNG 导出通过，生成上表 9 张实际视图图片。
+- PNG 导出通过，生成上表 15 张实际视图图片。
 - 新增测试覆盖：状态筛选、搜索空态、独立详情弹层、背景阻隔、取消后焦点恢复、主操作目标、深浅色实际图像变化、中英即时切换、页头安装/导入入口，以及 800px 窄窗操作可达性。
 - 原有注销确认、全局关闭影响提示、任务失败、在线安装、设置持久化、停止态配置确认、自定义动作、任务取消测试继续通过。
-- Windows 构建成功：`dist/lite-wsl.exe` 为 PE32+ Windows GUI x86-64，约 17 MiB。
+- Windows 构建成功：`dist/candidate/lite-wsl.exe` 为 PE32+ Windows GUI x86-64，约 17 MiB。
 - 构建文件清单选中 `webview2_env_off.go`，排除 `webview2_env.go`；固定版本前者定义 `webViewBuilt = false`。
-- 本轮构建 SHA-256：`66485df52748fe209f1bba9fbd034ea6e1278488dba067f31caa1939eddcedb8`。
+- 本轮构建 SHA-256：`bc3aa679065542d6f8e43aa7124f1ba5fbaa47830bb12c3a081a73fc2a1c8f7b`。
 
 ## 验证边界
 
@@ -86,12 +92,12 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go list -tags mygo_nowebview \
 
 ## 应用标题栏（本轮修正）
 
-- 主窗口使用 `TitleBarStyle: mygo.TitleBarHidden`、`TitleBarHeight: 36`，保留 `Title` 供任务栏与 Alt-Tab 使用；不使用 `Frameless`，因此 Windows 阴影、圆角与四边缩放入口都在。
-- `app.viewApplicationTitleBar` 在 `View` 顶层画一条贯通整窗的标题栏：高度 `max(36, c.TitleBar().Height)`；左侧宽度与侧栏一致（窄窗 56），背景用 `d.Sidebar` 并带右边框，侧栏视觉上自然延伸上去；右侧用内容区背景。
+- 主窗口使用 `TitleBarStyle: mygo.TitleBarHidden`、`TitleBarHeight: 44`，保留 `Title` 供任务栏与 Alt-Tab 使用；不使用 `Frameless`，因此 Windows 阴影、圆角与四边缩放入口都在。
+- `app.viewApplicationTitleBar` 在 `View` 顶层画一条贯通整窗的标题栏：高度 `max(44, c.TitleBar().Height)`；左侧宽度与侧栏一致（窄窗 56），背景用 `d.Sidebar` 并带右边框，侧栏视觉上自然延伸上去；右侧用内容区背景。
 - 右侧 `Padding` 预留 `c.TitleBar().Right`（Windows 约 138），该区域不放应用控件；其余空白由 `.DragWindow()` 承担拖动与双击最大化/还原。`applicationTitleBarLayout` 会把负值或超出可用宽度的值夹到 `[0, width-sidebar]`，Linux/headless 的零值不会产生负 padding。
 - 品牌只在标题栏左侧出现一次（终端图标 + `Lite WSL`），窄窗只留图标。原侧栏顶部 38px 品牌行与底部 `Lite WSL 0.1` 已删除，侧栏第一项直接是“工作空间”，左下角只保留状态/任务信息。
 - 页面标题与刷新/导入/安装按钮仍在标题栏下方的原 header 内，不与标题栏重复。
-- `TestApplicationTitleBarLayout` 覆盖 Windows 标准按钮、rail、更高标题栏、零占用与负值；`TestTitleBarBrandAndNativeButtonReservation` 用 `ui.Tester.SetTitleBar(ui.TitleBar{Height:36, Right:138})` 注入非零按钮占用，断言拖动区右边界不超过 `width-138`、品牌只出现一次且不与原生按钮区重叠；`TestMainWindowKeepsNativeFrameWithHiddenTitleBar` 防回归 `Frameless`/`HideWindowButtons`。
+- `TestApplicationTitleBarLayout` 覆盖 Windows 标准按钮、rail、更高标题栏、零占用与负值；`TestTitleBarBrandAndNativeButtonReservation` 用 `ui.Tester.SetTitleBar(ui.TitleBar{Height:44, Right:138})` 注入非零按钮占用，断言拖动区右边界不超过 `width-138`、品牌只出现一次且不与原生按钮区重叠；`TestMainWindowKeepsNativeFrameWithHiddenTitleBar` 防回归 `Frameless`/`HideWindowButtons`。
 
 ## V3 前端视觉与交互重构（P0–P2）
 

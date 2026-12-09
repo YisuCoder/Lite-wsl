@@ -14,21 +14,21 @@
 | 列表、状态、WSL 版本、默认项 | 模拟验证 + 真实只读 | 发行版列表、详情概览 | `internal/wsl/client.go`、`parse.go`；`wsl_test.go`；`dist/verification/wsl-readonly.json` | 宿主查询到 Ubuntu 与 archlinux，均为 Running / 2，默认 Ubuntu |
 | 搜索、状态筛选、WSL 版本筛选 | 模拟验证 | 列表工具栏 | `view_distros.go`、`advanced_test.go`、`visual_test.go` | 只构建可见行；筛选变化时必须刷新选择，已覆盖 |
 | 运行、停止、重启、设默认、注销、全局 shutdown | 模拟验证 | 行内启停、更多菜单、详情、确认弹层 | `app_test.go`、`safety_test.go` | 注销必须输入精确名称；停止/重启/关闭均有确认 |
-| 终端、Explorer、IDE | 模拟验证（launcher 参数） | 行内终端、更多菜单、详情 | `wsl_test.go::TestLaunchStrategies`、`internal/wsl/lifecycle.go` | 真实窗口是否出现未验证；cmd 模式已改为参数直传 |
+| 终端、Explorer、IDE | 模拟验证（launcher 参数） | 行内终端、更多菜单、详情 | `wsl_test.go::TestLaunchStrategies`、`internal/wsl/lifecycle.go` | 真实窗口是否出现未验证；IDE 路径经 `wslpath` 转换、以 `$0` 传参并 detached 启动 |
 | 在线安装 | 模拟验证 | 在线安装页 | `install.go`、`app_test.go` | 受 `wsl --list --online` 与 `--install --no-launch` 能力影响；未真实安装 |
 | tar 导入、导出、克隆 | 模拟验证 + Native 选择器接线 | 导入/导出/克隆标签页 | `backup.go`、`backup_test.go` | 导出禁止覆盖；克隆清理自有临时目录；真实文件选择未在 Windows 点击验收 |
 | 启动耗时与资源文字 | 模拟验证 + 真实只读阴性核实 | 列表资源列、详情、底栏 | `resources.go`、`resource_format.go`、`poller_test.go` | 明确标为共享 VM 内存、df 根文件系统、load；未实现 CPU%，未用 load 冒充 |
-| 安装路径、GUID、VHD 文件名大小 | 模拟验证 + 真实只读 | 详情概览 | `manage.go`、`wsl-readonly.json`、`registry-readonly.txt` | VHD 大小是文件字节数，不是虚拟容量 |
+| 安装路径、GUID、VHD 文件名大小 | 模拟验证 + 真实只读 | 详情概览 | `manage.go`、`wsl-readonly.json`、`registry-readonly.txt` | 详情分别显示 VHD 文件字节数与 VHDX 元数据虚拟容量 |
 | Linux 系统信息 | 模拟验证 | 详情概览 | `manage.go::SystemInfo` | 停止态拒绝查询且不自动启动；真实读取未执行 |
 | `.wslconfig` 编辑 | 模拟验证 | 设置 → WSL 全局配置 | `wslconfig.go`、`ini.go`、`app_test.go`、`ini_test.go` | 混合换行、BOM、注释与未知键保留；外部修改冲突检测；清空需确认 |
-| `.wslconfig` 结构化字段 | 模拟验证 | 设置 → WSL 全局配置 | `config/fields.go`、`view_settings.go` | 内存、CPU、swap、网络模式；不支持的选项不静默写入 |
-| `wsl.conf` 编辑 | 模拟验证 | 详情 → 配置 | `distroconfig.go`、`ini.go`、`safety_test.go` | 读取前禁止保存；目标身份与原文版本校验；root 原子写入；清空需确认 |
+| `.wslconfig` 结构化字段 | 模拟验证 | 设置 → WSL 全局配置 | `config/fields.go`、`view_settings.go` | 内存、CPU、swap、网络模式下拉（含 bridged）；草稿失焦校验后才写入，不支持的选项不静默写入 |
+| `wsl.conf` 编辑 | 模拟验证 | 详情 → 配置 | `distroconfig.go`、`ini.go`、`safety_test.go` | 读取前禁止保存；目标身份与原文版本校验；root 原子写入；PID+时间戳目录锁与陈旧锁回收；清空需确认 |
 | `wsl.conf` 结构化字段 | 模拟验证 | 详情 → 配置 | `config/fields.go`、`config_fields.go` | systemd、默认用户、interop；其余走保留式高级文本 |
 | 配置冲突检测 | 模拟验证 | 配置页错误提示 | `safety_test.go`、`advanced_test.go` | 外部修改时拒绝覆盖；全局配置使用字节比较 |
-| 自定义动作新增/编辑/删除/运行 | 模拟验证 | 自定义动作页 | `actions/service.go`、`advanced_test.go` | 编辑已接线；运行前重新读取目标身份 |
+| 自定义动作新增/编辑/删除/运行 | 模拟验证 | 自定义动作页 | `actions/service.go`、`advanced_test.go` | 编辑与删除确认已接线；运行前重新读取目标身份 |
 | 动作 scope 与 sudo | 模拟验证 | 动作页；终端 | `actions/service_test.go` | 后端与 UI 都拒绝范围外执行；sudo 仅在终端运行 |
-| 动作变量 | 模拟验证 | 动作表单 | `actions/service_test.go` | `DISTRO_NAME` / `DISTRO_ID` 通过环境参数传递，不拼入 shell 源码；`HOME`/`USER`/`WINDOWS_HOME` 未实现 |
-| 动作导入/导出 | 模拟验证 + Native 选择器接线 | JSON 路径与浏览按钮 | `service.go`、`file_picker.go` | 导入替换当前库，需用户选择文件；真实点击未验收 |
+| 动作变量 | 模拟验证 | 动作表单 | `actions/service_test.go` | `DISTRO_NAME` / `DISTRO_ID` 通过环境参数传递，不拼入 shell 源码；`HOME`/`USER` 由 shell 提供；`WINDOWS_HOME` 通过 cmd.exe + wslpath 推导，失败留空 |
+| 动作导入/导出 | 模拟验证 + Native 选择器接线 | JSON 路径与浏览按钮 | `service.go`、`file_picker.go` | 导入替换当前库，需用户选择文件；1 MiB 大小上限；真实点击未验收 |
 | 任务活动、失败原文、取消 | 模拟验证 | 任务活动页、底栏 | `tasks/manager.go`、`poller_test.go`、`safety_test.go` | 锁外通知、历史数量限制、取消保留 WSL 作业语义提示 |
 | 移动安装目录 | 模拟验证 | 详情 → 管理 | `manage.go`、`manage_test.go` | 能力探测；必须已停止；目标必须不存在；刷新注册表路径核对 |
 | 磁盘扩容 | 模拟验证 | 详情 → 管理 | `manage.go`、`manage_test.go` | 需能力支持；必须无运行中发行版；不自动 shutdown；整数单位 |
