@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -18,51 +19,53 @@ type Request struct {
 type Result struct {
 	Stdout, Stderr []byte
 	ExitCode       int
+	// Truncated 表示 stdout 或 stderr 超过 MaxCapture 被截断，内容末尾已带说明标记。
+	Truncated bool
 }
 type Runner interface {
 	Run(context.Context, Request) (Result, error)
 }
 type ExecRunner struct{}
 
-// maxOutputBytes 限制单条流捕获量；超限后仍持续读取并丢弃，避免子进程因管道写满而阻塞。
-const maxOutputBytes = 2 << 20
+// MaxCapture 是单次命令 stdout/stderr 各自保留的字节上限：
+// 动作命令可能输出数百 MB，全部塞进界面会卡死甚至 OOM。
+const MaxCapture = 8 << 20
 
-var outputTruncatedMarker = []byte("\n[输出已截断：超过 2 MiB]\n")
+// captureLimit 可被测试调低；生产固定为 MaxCapture。
+var captureLimit = MaxCapture
 
+const truncatedMark = "\n[lite-wsl] 输出超过上限，已截断\n"
+
+// cappedBuffer 只保留前 limit 字节，但始终向上游报告“已全部写入”，
+// 避免子进程因短写或 EPIPE 提前退出。
 type cappedBuffer struct {
 	buf       bytes.Buffer
 	limit     int
 	truncated bool
 }
 
-func (b *cappedBuffer) Write(p []byte) (int, error) {
-	limit := b.limit
-	if limit <= 0 {
-		limit = maxOutputBytes
-	}
-	room := limit - b.buf.Len()
-	if room > 0 {
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	if room := c.limit - c.buf.Len(); room > 0 {
 		if len(p) <= room {
-			_, _ = b.buf.Write(p)
-		} else {
-			_, _ = b.buf.Write(p[:room])
-			b.truncated = true
+			c.buf.Write(p)
+			return len(p), nil
 		}
-	} else {
-		b.truncated = true
+		c.buf.Write(p[:room])
+	}
+	if len(p) > 0 {
+		c.truncated = true
 	}
 	return len(p), nil
 }
 
-func (b *cappedBuffer) Bytes() []byte {
-	out := b.buf.Bytes()
-	if !b.truncated {
-		return out
+func (c *cappedBuffer) Bytes() []byte {
+	if !c.truncated {
+		return c.buf.Bytes()
 	}
-	// 复制后追加标记，不能修改 bytes.Buffer 的底层数组边界。
-	marked := make([]byte, 0, len(out)+len(outputTruncatedMarker))
-	marked = append(marked, out...)
-	return append(marked, outputTruncatedMarker...)
+	out := make([]byte, 0, c.buf.Len()+len(truncatedMark))
+	out = append(out, c.buf.Bytes()...)
+	out = append(out, truncatedMark...)
+	return out
 }
 
 func (ExecRunner) Run(ctx context.Context, r Request) (Result, error) {
@@ -79,10 +82,11 @@ func (ExecRunner) Run(ctx context.Context, r Request) (Result, error) {
 	cmd.Env = append(cmd.Env, "WSL_UTF8=1")
 	configureProcess(cmd, r.Visible)
 	cmd.Stdin = bytes.NewReader(r.Input)
-	var out, errout cappedBuffer
-	// os/exec 为两个独立管道并发复制输出，避免单管道阻塞；每条流独立限流。
-	cmd.Stdout = &out
-	cmd.Stderr = &errout
+	out := &cappedBuffer{limit: captureLimit}
+	errout := &cappedBuffer{limit: captureLimit}
+	// os/exec 为两个独立管道并发复制输出，避免单管道阻塞。
+	cmd.Stdout = out
+	cmd.Stderr = errout
 	if r.Detached {
 		cmd.Stdout = nil
 		cmd.Stderr = nil
@@ -104,5 +108,13 @@ func (ExecRunner) Run(ctx context.Context, r Request) (Result, error) {
 	if ctx.Err() != nil {
 		err = ctx.Err()
 	}
-	return Result{out.Bytes(), errout.Bytes(), code}, err
+	return Result{Stdout: out.Bytes(), Stderr: errout.Bytes(), ExitCode: code, Truncated: out.truncated || errout.truncated}, err
+}
+
+// Describe 便于错误信息里带上截断提示。
+func (r Result) Describe() string {
+	if r.Truncated {
+		return fmt.Sprintf("输出已截断（单路上限 %d 字节）", captureLimit)
+	}
+	return ""
 }

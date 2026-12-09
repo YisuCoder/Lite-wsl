@@ -37,8 +37,10 @@ func (c *Client) call(ctx context.Context, long bool, input []byte, args ...stri
 		switch {
 		case errors.Is(e, exec.ErrNotFound):
 			kind = "未安装 WSL"
-		case errors.Is(e, context.DeadlineExceeded):
+		case errors.Is(e, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded):
 			kind = "查询超时"
+		case errors.Is(e, context.Canceled) || errors.Is(ctx.Err(), context.Canceled):
+			kind = "已取消"
 		case strings.Contains(combined, "0x80070005") || strings.Contains(combined, "e_accessdenied"):
 			kind = "权限不足"
 		case strings.Contains(combined, "0x8007019e"):
@@ -66,13 +68,15 @@ func (c *Client) List(ctx context.Context) ([]Distro, error) {
 	if e != nil {
 		return nil, e
 	}
-	running, e := c.call(ctx, false, nil, "--list", "--running", "--quiet")
-	if e != nil {
-		return nil, e
-	}
+	running, runningErr := c.call(ctx, false, nil, "--list", "--running", "--quiet")
+	// 运行列表只用于校正状态。`--list --running --quiet` 在没有运行中发行版时
+	// 返回 0 且无输出；若它失败（服务异常等），退回 --verbose 的状态即可，
+	// 不应让整个列表刷新失败。
 	run := map[string]bool{}
-	for _, n := range Names(running) {
-		run[n] = true
+	if runningErr == nil {
+		for _, n := range Names(running) {
+			run[n] = true
+		}
 	}
 	parsed := ParseVerbose(verbose)
 	var regs []platform.Registration
@@ -91,10 +95,12 @@ func (c *Client) List(ctx context.Context) ([]Distro, error) {
 				break
 			}
 		}
-		if run[name] {
-			d.State = Running
-		} else if d.State != Transition {
-			d.State = Stopped
+		if runningErr == nil {
+			if run[name] {
+				d.State = Running
+			} else if d.State != Transition {
+				d.State = Stopped
+			}
 		}
 		for _, r := range regs {
 			if r.Name == name {
@@ -121,6 +127,15 @@ func ValidateName(s string) error {
 func (c *Client) Exec(ctx context.Context, d Distro, root bool, input []byte, args ...string) (string, error) {
 	if e := ValidateName(d.Name); e != nil {
 		return "", e
+	}
+	if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
+		return "", errors.New("缺少要执行的命令")
+	}
+	for _, a := range args {
+		// 参数逐项传入，但 NUL 会被 Windows 命令行截断，等于静默改写用户意图。
+		if strings.ContainsRune(a, 0) {
+			return "", errors.New("命令参数不能包含 NUL")
+		}
 	}
 	a := c.target(ctx, d)
 	if root {

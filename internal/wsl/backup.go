@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 func (c *Client) validateImport(ctx context.Context, name, dir, archive string) error {
@@ -14,6 +15,12 @@ func (c *Client) validateImport(ctx context.Context, name, dir, archive string) 
 	}
 	if !filepath.IsAbs(dir) || !filepath.IsAbs(archive) {
 		return errors.New("请使用绝对路径")
+	}
+	// WSL 会拒绝把 .vhd/.vhdx 当 tar 导入（除非加 --vhd，那会改变安装语义），
+	// 这里提前给出明确提示，而不是让用户在长时间等待后拿到原始错误。
+	switch strings.ToLower(filepath.Ext(archive)) {
+	case ".vhd", ".vhdx":
+		return errors.New("归档不能是 .vhd/.vhdx 虚拟磁盘；请使用 tar 归档导入")
 	}
 	s, e := os.Stat(archive)
 	if e != nil {
@@ -53,6 +60,33 @@ func (c *Client) Import(ctx context.Context, name, dir, archive string) error {
 	}
 	return nil
 }
+
+// exportFormat 按扩展名推断 --export --format；扩展名要压缩但 WSL 不支持 --format 时
+// 明确拒绝，避免产出“名字是 .tar.gz、内容却是 tar”的文件。
+func (c *Client) exportFormat(ctx context.Context, path string) ([]string, error) {
+	lower := strings.ToLower(path)
+	switch {
+	case strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz"):
+		return c.formatArgs(ctx, "tar.gz")
+	case strings.HasSuffix(lower, ".tar.xz") || strings.HasSuffix(lower, ".txz"):
+		return c.formatArgs(ctx, "tar.xz")
+	case strings.HasSuffix(lower, ".gz"), strings.HasSuffix(lower, ".xz"):
+		return nil, errors.New("无法从扩展名推断导出格式；请使用 .tar、.tar.gz 或 .tar.xz")
+	}
+	return nil, nil
+}
+
+func (c *Client) formatArgs(ctx context.Context, format string) ([]string, error) {
+	caps, e := c.Probe(ctx)
+	if e != nil {
+		return nil, e
+	}
+	if !caps.Format {
+		return nil, fmt.Errorf("当前 WSL 不支持 --export --format；请改用 .tar 扩展名，否则 %s 里的内容与扩展名不符", "."+format)
+	}
+	return []string{"--format", format}, nil
+}
+
 func (c *Client) Export(ctx context.Context, d Distro, path string) error {
 	if e := ValidateName(d.Name); e != nil {
 		return e
@@ -60,13 +94,18 @@ func (c *Client) Export(ctx context.Context, d Distro, path string) error {
 	if !filepath.IsAbs(path) {
 		return errors.New("请使用绝对路径")
 	}
-	// O_EXCL 预留目标，禁止覆盖用户归档；失败仅移除本次预留的文件。
+	extra, e := c.exportFormat(ctx, path)
+	if e != nil {
+		return e
+	}
+	// O_EXCL 预留目标，禁止覆盖用户已有归档；失败仅移除本次预留的文件。
 	f, e := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {
 		return e
 	}
 	f.Close()
-	_, e = c.call(ctx, true, nil, "--export", d.Name, path)
+	args := append([]string{"--export", d.Name, path}, extra...)
+	_, e = c.call(ctx, true, nil, args...)
 	if e != nil && ctx.Err() == nil {
 		_ = os.Remove(path)
 	}

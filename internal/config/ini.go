@@ -56,12 +56,26 @@ func validKey(s string) error {
 	}
 	return nil
 }
+
+// sectionName 识别节标题；允许 `[wsl2] ; 注释` 这种行内注释，空名称不算节。
 func sectionName(line string) (string, bool) {
 	t := strings.TrimSpace(line)
-	if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
-		return strings.TrimSpace(t[1 : len(t)-1]), true
+	if !strings.HasPrefix(t, "[") {
+		return "", false
 	}
-	return "", false
+	close := strings.IndexByte(t, ']')
+	if close < 0 {
+		return "", false
+	}
+	name := strings.TrimSpace(t[1:close])
+	if name == "" {
+		return "", false
+	}
+	rest := strings.TrimSpace(t[close+1:])
+	if rest != "" && !strings.HasPrefix(rest, "#") && !strings.HasPrefix(rest, ";") {
+		return "", false
+	}
+	return name, true
 }
 func splitComment(v string) (string, string) {
 	at := -1
@@ -75,26 +89,29 @@ func splitComment(v string) (string, string) {
 	}
 	return v, ""
 }
+
+// find 按 .wslconfig 的实际语义做大小写不敏感匹配（WSL 自身对节名与键名都不区分大小写），
+// 但仍返回真实行号，写入时保留原文件的大小写与行序。
 func (d *Document) find(section, key string) (index, start, end int) {
 	index, start, end = -1, -1, len(d.lines)
 	current := ""
 	for i, line := range d.lines {
 		if sec, ok := sectionName(line.body); ok {
-			if current == section && start >= 0 {
+			if start >= 0 && strings.EqualFold(current, section) {
 				end = i
 			}
 			current = sec
-			if sec == section {
+			if strings.EqualFold(sec, section) {
 				start = i
 				end = len(d.lines)
 			}
 			continue
 		}
 		t := strings.TrimSpace(line.body)
-		if current != section || strings.HasPrefix(t, "#") || strings.HasPrefix(t, ";") {
+		if !strings.EqualFold(current, section) || strings.HasPrefix(t, "#") || strings.HasPrefix(t, ";") {
 			continue
 		}
-		if k, _, ok := strings.Cut(t, "="); ok && strings.TrimSpace(k) == key {
+		if k, _, ok := strings.Cut(t, "="); ok && strings.EqualFold(strings.TrimSpace(k), key) {
 			index = i
 		}
 	}
@@ -123,7 +140,9 @@ func (d *Document) Set(section, key, value string) error {
 	if i >= 0 {
 		_, v, _ := strings.Cut(d.lines[i].body, "=")
 		_, comment := splitComment(v)
-		d.lines[i].body = key + " = " + value + comment
+		// 保留原键名的大小写写法，避免无关的文本抖动。
+		name, _, _ := strings.Cut(d.lines[i].body, "=")
+		d.lines[i].body = strings.TrimSpace(name) + " = " + value + comment
 		return nil
 	}
 	final := len(d.lines) == 0 || d.lines[len(d.lines)-1].ending != ""

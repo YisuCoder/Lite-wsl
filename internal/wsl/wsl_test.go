@@ -9,7 +9,9 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"os"
 	"os/exec"
+	"path/filepath"
 
 	"lite-wsl/internal/platform"
 )
@@ -151,7 +153,7 @@ func TestDistributionIDFallbackAndBoundaries(t *testing.T) {
 	if strings.Join(got, " ") != "-d My Distro --exec uname" {
 		t.Fatalf("%q", got)
 	}
-	f2 := &fakeRunner{replies: []platform.Result{ok("--distribution-id"), ok("")}}
+	f2 := &fakeRunner{replies: []platform.Result{ok("--distribution-id --list"), ok("")}}
 	c2 := New(f2)
 	if _, e := c2.Exec(context.Background(), d, true, []byte("x"), "echo", "a b"); e != nil {
 		t.Fatal(e)
@@ -235,7 +237,187 @@ func TestLaunchStrategies(t *testing.T) {
 		t.Fatal(e)
 	}
 	req = f.last()
-	if req.Program != "wsl.exe" || strings.Join(req.Args[len(req.Args)-3:], " ") != "sh -lc code-insiders ~" {
+	if req.Program != "wsl.exe" || req.Args[len(req.Args)-1] != "code-insiders" || req.Args[len(req.Args)-2] != ideLauncher || req.Args[len(req.Args)-3] != "-lc" {
 		t.Fatalf("%q", req.Args)
+	}
+	if !req.Detached || req.Visible {
+		t.Fatalf("IDE 必须 detached 且不弹控制台: %+v", req)
+	}
+}
+
+func TestProbeRequiresRealHelpShape(t *testing.T) {
+	for _, text := range []string{"wsl: 无法识别参数 --x", "--help"} {
+		c := New(&fakeRunner{replies: []platform.Result{ok(text)}})
+		if _, e := c.Probe(context.Background()); e == nil {
+			t.Fatalf("%q 被当成帮助文本", text)
+		}
+	}
+	// 真实帮助：UTF-16LE、非零退出码、本地化文本，仍必须识别。
+	c := New(&fakeRunner{replies: []platform.Result{{Stdout: utf16le("用法: wsl.exe [参数]\r\n--manage <Distro> --move <位置>\r\n--export <Distro> <文件名>\r\n--format <格式>\r\n"), ExitCode: 255}}})
+	caps, e := c.Probe(context.Background())
+	if e != nil || !caps.Move || !caps.Format || caps.Resize {
+		t.Fatalf("%+v %v", caps, e)
+	}
+	if _, e := c.Probe(context.Background()); e != nil {
+		t.Fatalf("能力结果应被缓存: %v", e)
+	}
+	c = New(&fakeRunner{errs: []error{&exec.Error{Name: "wsl.exe", Err: exec.ErrNotFound}}})
+	if _, e := c.Probe(context.Background()); e == nil || !strings.Contains(e.Error(), "未安装 WSL") {
+		t.Fatalf("%v", e)
+	}
+}
+
+func TestListKeepsWorkingWhenRunningQueryFails(t *testing.T) {
+	f := &fakeRunner{replies: []platform.Result{ok("Ubuntu\n"), ok("* Ubuntu Stopped 2\n"), {ExitCode: 1, Stderr: []byte("服务异常")}}}
+	c := New(f)
+	ds, e := c.List(context.Background())
+	if e != nil || len(ds) != 1 || ds[0].State != Stopped {
+		t.Fatalf("%+v %v", ds, e)
+	}
+}
+
+func TestExecArgumentBoundaries(t *testing.T) {
+	c := New(&fakeRunner{replies: []platform.Result{ok("--list --help")}})
+	if _, e := c.Exec(context.Background(), Distro{Name: "Ubuntu"}, false, nil); e == nil {
+		t.Fatal("空命令应被拒绝")
+	}
+	if _, e := c.Exec(context.Background(), Distro{Name: "Ubuntu"}, false, nil, "sh\x00-c"); e == nil {
+		t.Fatal("NUL 参数应被拒绝")
+	}
+}
+
+func TestCancelIsClassified(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c := New(&fakeRunner{errs: []error{context.Canceled}})
+	_, e := c.List(ctx)
+	if e == nil || !strings.Contains(e.Error(), "已取消") {
+		t.Fatalf("%v", e)
+	}
+}
+
+func TestLaunchTemplateQuoting(t *testing.T) {
+	d := Distro{Name: "My Distro", ID: "{id}"}
+	f := &fakeRunner{replies: []platform.Result{ok("")}}
+	c := New(f)
+	c.TerminalCommand = `"C:\Program Files\WezTerm\wezterm.exe" -e $WSL -d "$DISTRO_NAME"`
+	if e := c.Launch(context.Background(), "terminal", d, ""); e != nil {
+		t.Fatal(e)
+	}
+	req := f.last()
+	if req.Program != `C:\Program Files\WezTerm\wezterm.exe` || req.Args[0] != "-e" || req.Args[1] != "wsl.exe" || req.Args[3] != "My Distro" {
+		t.Fatalf("%+v", req)
+	}
+	c.TerminalCommand = `alacritty -e "unclosed`
+	if e := c.Launch(context.Background(), "terminal", d, ""); e == nil {
+		t.Fatal("未闭合引号应被拒绝")
+	}
+	c.TerminalCommand = "cmd"
+	// IDE 路径不再拼进 shell 文本，而是作为 $0 单独传入：含空格/单引号的路径原样到达。
+	for _, ide := range []string{`C:\Program Files\Microsoft VS Code\Code.exe`, `C:\Users\O'Brien\Code.exe`} {
+		c.IDEPath = ide
+		if e := c.Launch(context.Background(), "ide", d, ""); e != nil {
+			t.Fatal(e)
+		}
+		req := f.last()
+		if !req.Detached || req.Visible || req.Program != "wsl.exe" {
+			t.Fatalf("%+v", req)
+		}
+		if got := req.Args[len(req.Args)-1]; got != ide {
+			t.Fatalf("IDE 路径被改写: %q", got)
+		}
+		if got := req.Args[len(req.Args)-2]; got != ideLauncher {
+			t.Fatalf("脚本被改写: %q", got)
+		}
+		for i, arg := range req.Args {
+			if i < len(req.Args)-1 && strings.Contains(arg, ide) {
+				t.Fatal("IDE 路径被拼进了别的参数")
+			}
+		}
+	}
+	c.IDEPath = "code\nrm -rf /"
+	if e := c.Launch(context.Background(), "ide", d, ""); e == nil {
+		t.Fatal("含换行的 IDE 命令应被拒绝")
+	}
+}
+
+func TestUnregisterVerifiesIdentityAndShutdownNeedsNoName(t *testing.T) {
+	f := &fakeRunner{replies: listReplies("* Ubuntu Stopped 2", "")}
+	c := New(f)
+	c.Registry = func() ([]platform.Registration, error) {
+		return []platform.Registration{{Name: "Ubuntu", ID: "{new}"}}, nil
+	}
+	if e := c.Lifecycle(context.Background(), "unregister", Distro{Name: "Ubuntu", ID: "{old}"}); e == nil || !strings.Contains(e.Error(), "身份已变化") {
+		t.Fatalf("%v", e)
+	}
+	for _, r := range f.calls {
+		if len(r.Args) > 0 && r.Args[0] == "--unregister" {
+			t.Fatal("身份不符时仍注销")
+		}
+	}
+	f = &fakeRunner{replies: []platform.Result{ok("")}}
+	c = New(f)
+	if e := c.Lifecycle(context.Background(), "shutdown", Distro{}); e != nil {
+		t.Fatal(e)
+	}
+	if got := strings.Join(f.last().Args, " "); got != "--shutdown" {
+		t.Fatalf("%q", got)
+	}
+	if e := c.Lifecycle(context.Background(), "stop", Distro{Name: "-bad"}); e == nil {
+		t.Fatal("非法名称应被拒绝")
+	}
+}
+
+// TestIDELauncherScriptBehaviour 用临时目录验证 IDE 启动脚本：PATH 里的命令直接用，
+// Windows 路径经 wslpath 转换后再 exec，参数固定为家目录。不启动任何真实 IDE。
+func TestIDELauncherScriptBehaviour(t *testing.T) {
+	shell, e := exec.LookPath("sh")
+	if e != nil {
+		t.Skip("没有 sh")
+	}
+	dir := t.TempDir()
+	ideScript := filepath.Join(dir, "fake ide.sh") // 路径含空格
+	if e := os.WriteFile(ideScript, []byte("#!/bin/sh\nprintf '%s\\n' \"$#\" \"$1\"\n"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	winPath := `C:\Tools\fake ide.sh`
+	// 伪 wslpath：只认识上面这个 Windows 路径，其余情况返回非零（模拟 wslpath 失败）。
+	wslpath := filepath.Join(dir, "wslpath")
+	if e := os.WriteFile(wslpath, []byte("#!/bin/sh\n[ \"$2\" = '"+winPath+"' ] || exit 1\necho '"+ideScript+"'\n"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	plain := filepath.Join(dir, "plain-ide")
+	if e := os.WriteFile(plain, []byte("#!/bin/sh\nprintf 'plain:%s\\n' \"$1\"\n"), 0700); e != nil {
+		t.Fatal(e)
+	}
+
+	run := func(ide string) (string, error) {
+		t.Helper()
+		// 用非登录 shell 才能用临时 PATH 注入伪 wslpath（-l 会重置 PATH）。
+		cmd := exec.Command(shell, "-c", ideLauncher, ide)
+		env := make([]string, 0, len(os.Environ())+1)
+		for _, kv := range os.Environ() {
+			if !strings.HasPrefix(strings.ToUpper(kv), "PATH=") {
+				env = append(env, kv)
+			}
+		}
+		cmd.Env = append(env, "PATH="+dir+":"+os.Getenv("PATH"))
+		out, e := cmd.CombinedOutput()
+		return string(out), e
+	}
+
+	home, _ := os.UserHomeDir()
+	if got, e := run(winPath); e != nil || strings.TrimSpace(got) != "1\n"+home {
+		t.Fatalf("Windows 路径未被转换或参数不是家目录: %v %q", e, got)
+	}
+	if got, e := run(plain); e != nil || strings.TrimSpace(got) != "plain:"+home {
+		t.Fatalf("PATH 中的命令未直接执行: %v %q", e, got)
+	}
+	// wslpath 失败时保持原命令，交给 PATH 解析，并在找不到时报错而不是静默成功。
+	if got, e := run("definitely-missing-ide"); e == nil || !strings.Contains(got, "not found") {
+		t.Fatalf("缺失命令应报错: %v %q", e, got)
+	}
+	if got, e := run(ideScript); e != nil || !strings.Contains(got, "1\n"+home) {
+		t.Fatalf("已存在的发行版路径应直接执行: %v %q", e, got)
 	}
 }
