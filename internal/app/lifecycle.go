@@ -4,6 +4,10 @@ package app
 func (a *App) RequestQuit() {
 	if a.Tasks != nil && a.Tasks.BusyAny() {
 		a.Confirm = &Confirm{Kind: "quit"}
+		// 从托盘退出时窗口可能已隐藏，必须先把确认框带到前台。
+		if a.OnQuitPrompt != nil {
+			a.OnQuitPrompt()
+		}
 		a.invalidate()
 		return
 	}

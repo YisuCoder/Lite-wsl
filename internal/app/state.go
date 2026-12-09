@@ -62,6 +62,7 @@ type App struct {
 	ActionsPath, ActionMsg, ActionErr      string
 	ActionDistrosText                      string
 	OnQuitConfirmed                        func()
+	OnQuitPrompt                           func()
 	ThemeApply                             func(string)
 	RuntimeApply                           func(settings.Settings)
 	Demo                                   bool

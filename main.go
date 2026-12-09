@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -72,6 +73,7 @@ func main() {
 
 		var tray *mygo.Tray
 		showWindow := func() { win.Show(); win.Focus() }
+		a.OnQuitPrompt = showWindow
 		setupTray := func() {
 			tr, err := a.SetupTray(showWindow, func() {
 				if d, ok := a.SelectedDistro(); ok {
@@ -87,16 +89,25 @@ func main() {
 		}
 		setupTray()
 
+		// quitting 区分用户主动退出与普通关窗；退出时 OnClose 不能再拦成托盘。
+		var quitting atomic.Bool
 		win.OnClose(func(e *mygo.CloseEvent) {
-			if a.Settings.CloseToTray && tray != nil {
+			if shouldHideOnClose(a.Settings.CloseToTray, tray != nil, quitting.Load()) {
 				e.PreventDefault()
 				win.Hide()
 			}
 		})
-		quitConfirmed := false
-		a.OnQuitConfirmed = func() { quitConfirmed = true; mygo.App.Quit() }
+		a.OnQuitConfirmed = func() { quitting.Store(true); mygo.App.Quit() }
 		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
-			if e.SessionEnding || quitConfirmed || a.Tasks == nil || !a.Tasks.BusyAny() {
+			if quitting.Load() {
+				return
+			}
+			if e.SessionEnding {
+				quitting.Store(true)
+				return
+			}
+			if a.Tasks == nil || !a.Tasks.BusyAny() {
+				quitting.Store(true)
 				return
 			}
 			e.PreventDefault()
@@ -104,7 +115,7 @@ func main() {
 			a.Confirm = &app.Confirm{Kind: "quit"}
 			win.Invalidate()
 		})
-		mygo.App.OnQuitCanceled(func() { a.Confirm = nil; win.Invalidate() })
+		mygo.App.OnQuitCanceled(func() { quitting.Store(false); a.Confirm = nil; win.Invalidate() })
 		mygo.App.OnQuit(func() {
 			if poller != nil {
 				poller.Stop()
@@ -130,4 +141,9 @@ func main() {
 	if e := mygo.App.Run(); e != nil {
 		log.Fatal(e)
 	}
+}
+
+// shouldHideOnClose 只拦截普通关窗；主动退出和系统会话结束时必须放行。
+func shouldHideOnClose(closeToTray, trayAvailable, quitting bool) bool {
+	return closeToTray && trayAvailable && !quitting
 }

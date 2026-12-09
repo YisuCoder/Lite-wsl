@@ -341,11 +341,16 @@ func TestQuitConfirmWhenBusy(t *testing.T) {
 	a, _ := newTestApp(t, fb)
 	quit := false
 	a.OnQuitConfirmed = func() { quit = true }
+	prompted := false
+	a.OnQuitPrompt = func() { prompted = true }
 	release := make(chan struct{})
 	a.Tasks.Submit(context.Background(), "busy", "x", "长任务", func(context.Context, func(string)) error { <-release; return nil })
 	a.RequestQuit()
 	if a.Confirm == nil || a.Confirm.Kind != "quit" {
 		t.Fatal("忙碌退出缺少确认")
+	}
+	if !prompted {
+		t.Fatal("忙碌退出未把确认框带到前台")
 	}
 	if quit {
 		t.Fatal("未确认就退出了")
