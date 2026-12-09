@@ -99,6 +99,7 @@ var messages = map[string][2]string{
 	"confirm.unregister.action":   {"确认注销", "Unregister now"},
 	"settings.save":               {"保存设置", "Save settings"},
 	"settings.saveWsl":            {"保存 .wslconfig", "Save .wslconfig"},
+	"settings.loadWsl":            {"重新读取 .wslconfig", "Reload .wslconfig"},
 	"settings.saveConf":           {"保存 wsl.conf", "Save wsl.conf"},
 	"settings.pollInvalid":        {"轮询秒数必须是整数", "Poll seconds must be an integer"},
 	"settings.noDistro":           {"请先选择发行版", "Select a distribution first"},

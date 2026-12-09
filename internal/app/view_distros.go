@@ -8,6 +8,30 @@ import (
 	"lite-wsl/internal/wsl"
 )
 
+// clearSelection 释放选择与详情状态，供筛选结果为空时同步界面。
+func (a *App) clearSelection() {
+	a.ListIndex = -1
+	if a.Selected == "" {
+		a.DetailOpen = false
+		return
+	}
+	a.Selected = ""
+	a.ConfTarget = ""
+	a.ConfLoaded = false
+	a.ConfBusy = false
+	a.ConfGeneration++
+	a.ConfOriginal = ""
+	a.ConfIdentity = ""
+	a.ConfText = ""
+	a.ConfMsg = ""
+	a.ConfErr = ""
+	a.DetailOpen = false
+	a.DetailInfo = wsl.DetailInfo{}
+	a.DetailCaps = wsl.Capabilities{}
+	a.DetailErr = ""
+	a.DetailBusy = false
+}
+
 func (a *App) viewDistros(c *ui.Context) {
 	d := design(c)
 	width, _ := c.Size()
@@ -91,6 +115,8 @@ func (a *App) viewDistros(c *ui.Context) {
 				}
 				indices := a.filteredDistros()
 				if len(indices) == 0 && !a.Loading {
+					// 列表为空时同步清空选择；否则详情栏会继续展示已被筛掉的发行版。
+					a.clearSelection()
 					a.emptyState(c, len(a.Distros) > 0)
 					return
 				}
@@ -108,21 +134,25 @@ func (a *App) viewDistros(c *ui.Context) {
 				a.DistroList.Key = func(i int) any { return identity(a.Distros[indices[i]]) }
 				a.DistroList.Label = func(i int) string { return a.Distros[indices[i]].Name }
 				a.DistroList.Selected = &a.ListIndex
-				// 选择索引跟随稳定身份；只构建可见行，不为每行创建卡片或编辑器。
-				if a.Selected != "" {
-					for i, j := range indices {
-						if a.Distros[j].Name == a.Selected {
-							a.ListIndex = i
-							break
-						}
+				// 选择索引跟随稳定身份；筛选隐藏当前项时切到第一条可见行，避免详情显示列表外发行版。
+				visible := -1
+				for i, j := range indices {
+					if a.Distros[j].Name == a.Selected {
+						visible = i
+						break
 					}
 				}
-				// 筛选/刷新后首行身份可能与旧选择不同；让选择跟随实际行，但窄窗不自动弹出详情。
-				if a.ListIndex >= 0 && a.ListIndex < len(indices) && a.Distros[indices[a.ListIndex]].Name != a.Selected {
-					a.Select(a.Distros[indices[a.ListIndex]].Name)
+				switch {
+				case visible >= 0:
+					a.ListIndex = visible
+				case len(indices) > 0:
+					a.ListIndex = 0
+					a.Select(a.Distros[indices[0]].Name)
 					if !narrow {
 						a.DetailOpen = true
 					}
+				default:
+					a.clearSelection()
 				}
 				list := ui.List(c.Key("distribution-list"), &a.DistroList, len(indices)).Grow(1).Label(a.t("nav.distros"))
 				list.Rows(func(row ui.ListRow) {

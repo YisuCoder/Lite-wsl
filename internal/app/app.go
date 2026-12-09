@@ -154,6 +154,17 @@ func (a *App) AskLifecycle(op string, d wsl.Distro) {
 }
 
 func (a *App) runLifecycle(op string, d wsl.Distro) {
+	// 注销可能删除整个文件系统，属于长任务：进入任务系统以获得活动记录与退出保护。
+	if op == "unregister" {
+		if _, e := a.Tasks.Submit(a.taskContext(), "unregister:"+identity(d), "unregister", a.t("distro.unregister")+" "+d.Name, func(ctx context.Context, stage func(string)) error {
+			stage("注销发行版")
+			return a.Backend.Lifecycle(ctx, op, d)
+		}); e != nil {
+			a.Toast = e.Error()
+		}
+		a.invalidate()
+		return
+	}
 	async(a, func(ctx context.Context) (bool, error) { return true, a.Backend.Lifecycle(ctx, op, d) }, func(_ bool, e error) {
 		if e != nil {
 			a.Toast = e.Error()

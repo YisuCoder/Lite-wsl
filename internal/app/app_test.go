@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 
@@ -156,6 +157,23 @@ func TestDistroListSearchAndLanguage(t *testing.T) {
 	}
 }
 
+func TestNoticeTruncatesLongOutput(t *testing.T) {
+	long := strings.Repeat("a", noticeDisplayLimit+100)
+	got := truncateNotice(long)
+	if len(got) <= noticeDisplayLimit || !strings.Contains(got, "仅显示前 8 KiB") {
+		t.Fatalf("超长输出未截断: %d", len(got))
+	}
+	if strings.Count(got, "a") != noticeDisplayLimit {
+		t.Fatalf("截断长度错误: %d", strings.Count(got, "a"))
+	}
+	// 截断点落在多字节字符中间时，不能产生非法 UTF-8。
+	cn := strings.Repeat("中", noticeDisplayLimit)
+	got = truncateNotice(cn)
+	if !utf8.ValidString(got) {
+		t.Fatal("截断后不是合法 UTF-8")
+	}
+}
+
 func TestUnregisterRequiresExactNameAndCancel(t *testing.T) {
 	fb := &fakeBackend{distros: []wsl.Distro{{Name: "Ubuntu", State: wsl.Stopped, Version: 2}}}
 	a, _ := newTestApp(t, fb)
@@ -185,6 +203,10 @@ func TestUnregisterRequiresExactNameAndCancel(t *testing.T) {
 	click(t, tt, "输入发行版名称")
 	tt.Type("Ubuntu")
 	click(t, tt, "确认注销")
+	tk := waitTask(t, a, tasks.Succeeded)
+	if tk.Kind != "unregister" {
+		t.Fatalf("注销应进入任务系统，实际 kind=%q", tk.Kind)
+	}
 	if got := fb.callsOf("lifecycle:unregister"); len(got) != 1 || got[0].target != "Ubuntu" {
 		t.Fatalf("注销未执行: %+v", got)
 	}

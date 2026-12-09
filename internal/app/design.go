@@ -3,6 +3,7 @@ package app
 import (
 	"math"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 	"lite-wsl/internal/theme"
@@ -405,6 +406,20 @@ func separator(c *ui.Context) {
 	ui.Box(c).Height(1).FillWidth().Background(design(c).BorderSubtle)
 }
 
+const noticeDisplayLimit = 8 << 10
+
+// truncateNotice 只限制界面展示长度；完整输出仍保留在状态中，避免超长文本拖垮布局。
+func truncateNotice(text string) string {
+	if len(text) <= noticeDisplayLimit {
+		return text
+	}
+	cut := noticeDisplayLimit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "\n…（内容过长，仅显示前 8 KiB）"
+}
+
 func notice(c *ui.Context, text string, failure bool) {
 	if text == "" {
 		return
@@ -416,7 +431,7 @@ func notice(c *ui.Context, text string, failure bool) {
 	}
 	ui.Row(c).Gap(8).Padding(8, 12).Radius(controlRadius).Background(bg).AlignItems(ui.Start).Children(func() {
 		ui.Icon(c, icons[icon]).FontSize(iconSm).TextColor(fg)
-		ui.Text(c, text).Grow(1).FontSize(metaSize).TextColor(fg)
+		ui.Text(c, truncateNotice(text)).Grow(1).FontSize(metaSize).TextColor(fg)
 	})
 }
 

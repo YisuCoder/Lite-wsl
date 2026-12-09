@@ -1,7 +1,7 @@
 Lite WSL 使用 Go 与 MyGo Native UI 重写 WSL 管理流程。
-行为参考：https://github.com/Oct4Pie/wsl-ui （本地参考目录 /home/suyu/wsl-ui）。
-原项目作者及版权信息以原项目为准；未复制品牌、图标或前端资产。
-原项目 LICENSE 标明 GPL-3.0，src-tauri/Cargo.toml 标明 BUSL-1.1，两者存在冲突。
+行为参考：https://github.com/octasoft-ltd/wsl-ui （本地参考提交 b9b45e235829931a0edec50045d47b59c86646d9，v0.21.0）。
+原项目版权归其贡献者所有；未复制品牌、图标或前端资产。
+原项目 package.json 标注 GPL-3.0-only，src-tauri/Cargo.toml 标注 BUSL-1.1，两者存在冲突。
 本重写暂附 GPL-3.0 授权文本；发布前必须核实上游授权冲突及适用义务。
 MyGo v0.9.2 及其依赖遵循各自授权；见 Go 模块中的 LICENSE。
 配色参考 One Dark Pro、Catppuccin、Nord、Gruvbox、Tokyo Night、Dracula 与 Tern/omp 主题；

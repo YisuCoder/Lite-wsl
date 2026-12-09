@@ -40,22 +40,27 @@ func TestExportPreviews(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, scene := range []struct {
-		name, page    string
-		dark          bool
-		width, height float32
+		name, page, themeID string
+		width, height       float32
 	}{
-		{"distros-light", "distros", false, 1440, 1000},
-		{"distros-dark", "distros", true, 1440, 1000},
-		{"settings-light", "settings", false, 1440, 1180},
-		{"settings-dark", "settings", true, 1440, 1180},
-		{"distros-narrow", "distros", false, 1000, 900},
-		{"backup-light", "backup", false, 1440, 1000},
-		{"install-dark", "install", true, 1440, 1000},
-		{"actions-light", "actions", false, 1440, 1000},
-		{"confirm-dark", "distros", true, 1440, 1000},
+		{"distros-one-dark-pro", "distros", "one-dark-pro", 1440, 1000},
+		{"distros-catppuccin-mocha", "distros", "catppuccin-mocha", 1440, 1000},
+		{"distros-nord", "distros", "nord", 1440, 1000},
+		{"distros-gruvbox-dark", "distros", "gruvbox-dark", 1440, 1000},
+		{"distros-tokyo-night", "distros", "tokyo-night", 1440, 1000},
+		{"distros-dracula", "distros", "dracula", 1440, 1000},
+		{"distros-light", "distros", "light", 1440, 1000},
+		{"settings-one-dark-pro", "settings", "one-dark-pro", 1440, 1180},
+		{"settings-light", "settings", "light", 1440, 1180},
+		{"distros-narrow", "distros", "one-dark-pro", 1000, 900},
+		{"backup-light", "backup", "light", 1440, 1000},
+		{"install-dark", "install", "one-dark-pro", 1440, 1000},
+		{"actions-light", "actions", "light", 1440, 1000},
+		{"confirm-dark", "distros", "one-dark-pro", 1440, 1000},
 	} {
 		t.Run(scene.name, func(t *testing.T) {
 			a := previewApp(t)
+			a.SetThemeID(scene.themeID)
 			a.Page = scene.page
 			if scene.page == "distros" && scene.name != "confirm-dark" {
 				a.Select("Ubuntu")
@@ -67,7 +72,7 @@ func TestExportPreviews(t *testing.T) {
 			if scene.name == "confirm-dark" {
 				a.AskLifecycle("unregister", a.Distros[1])
 			}
-			tt := ui.NewTesterWith(a.View, int(scene.width), int(scene.height), ui.TesterOptions{Dark: scene.dark})
+			tt := ui.NewTesterWith(a.View, int(scene.width), int(scene.height), ui.TesterOptions{Dark: theme.IsDark(scene.themeID, false)})
 			tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 			if !tt.HasText("Lite WSL") {
 				t.Fatal("应用未渲染")
@@ -193,12 +198,31 @@ func TestFilterKeepsSelectionValid(t *testing.T) {
 	if len(indices) == 0 {
 		t.Fatal("测试夹具无停止态")
 	}
-	a.ListIndex = 0
+	// 模拟筛选前选中行在筛选后已越界：旧实现会保留 Selected，详情仍显示 Ubuntu。
+	a.ListIndex = len(indices) + 2
 	selected := a.Distros[indices[0]].Name
 	tt := ui.NewTester(a.View, 1200, 840)
 	tt.Frame()
 	if a.Selected != selected {
 		t.Fatalf("筛选后选择仍为 %q，但第一行是 %q", a.Selected, selected)
+	}
+	if !a.DetailOpen {
+		t.Fatal("宽窗筛选后应保留详情面板")
+	}
+	if a.Selected == "Ubuntu" {
+		t.Fatal("详情不应继续展示已被筛选隐藏的发行版")
+	}
+}
+
+func TestEmptyFilterClosesStaleDetail(t *testing.T) {
+	a := previewApp(t)
+	a.Select("Ubuntu")
+	a.DetailOpen = true
+	a.Query = "不存在的名称"
+	tt := ui.NewTester(a.View, 1200, 840)
+	tt.Frame()
+	if a.Selected != "" || a.DetailOpen || a.ListIndex != -1 {
+		t.Fatalf("空筛选后仍保留选择: selected=%q detail=%v index=%d", a.Selected, a.DetailOpen, a.ListIndex)
 	}
 }
 

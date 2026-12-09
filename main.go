@@ -146,6 +146,15 @@ func main() {
 				if poller != nil {
 					poller.Configure(time.Duration(a.Settings.PollSeconds)*time.Second, false)
 				}
+				return
+			}
+			// 最后窗口关闭后再进入 OnBeforeQuit 已无法显示确认框；在销毁前拦截长任务。
+			if shouldPromptBusyOnClose(a.Tasks != nil && a.Tasks.BusyAny(), quitting.Load()) {
+				e.PreventDefault()
+				win.Show()
+				win.Focus()
+				a.Confirm = &app.Confirm{Kind: "quit"}
+				win.Invalidate()
 			}
 		})
 		a.OnQuitConfirmed = func() { quitting.Store(true); mygo.App.Quit() }
@@ -158,6 +167,11 @@ func main() {
 				return
 			}
 			if a.Tasks == nil || !a.Tasks.BusyAny() {
+				quitting.Store(true)
+				return
+			}
+			// 窗口已经销毁时无法展示确认框，直接放行退出；正常关窗已在 OnClose 提前拦截。
+			if !alive.Load() {
 				quitting.Store(true)
 				return
 			}
@@ -302,6 +316,9 @@ func main() {
 func shouldHideOnClose(closeToTray, trayAvailable, quitting bool) bool {
 	return closeToTray && trayAvailable && !quitting
 }
+
+// shouldPromptBusyOnClose 在窗口销毁前拦截仍有长任务的关闭请求。
+func shouldPromptBusyOnClose(busy, quitting bool) bool { return busy && !quitting }
 
 // themeSource 在任何 App 就绪检查之前就能决定原生外观来源。
 // 固定主题按自身深浅选择，system 交给 MyGo 跟随系统。

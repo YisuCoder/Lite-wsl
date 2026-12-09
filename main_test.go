@@ -26,6 +26,18 @@ func TestShouldHideOnClose(t *testing.T) {
 	}
 }
 
+func TestShouldPromptBusyOnClose(t *testing.T) {
+	if !shouldPromptBusyOnClose(true, false) {
+		t.Fatal("长任务进行中关窗应拦截")
+	}
+	if shouldPromptBusyOnClose(true, true) {
+		t.Fatal("主动退出时不应拦截")
+	}
+	if shouldPromptBusyOnClose(false, false) {
+		t.Fatal("无长任务时不应拦截")
+	}
+}
+
 func TestThemeSourceIsPureBeforeAppReady(t *testing.T) {
 	if got := themeSource("system"); got != mygo.ThemeSystem {
 		t.Fatalf("system = %v", got)
