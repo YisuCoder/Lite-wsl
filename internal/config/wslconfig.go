@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"os"
@@ -40,7 +41,7 @@ func SaveFile(path string, d *Document) (string, error) {
 	}
 	backup := ""
 	if old, e := os.ReadFile(path); e == nil {
-		backup = fmt.Sprintf("%s.bak-%d", path, time.Now().Unix())
+		backup = fmt.Sprintf("%s.bak-%d", path, time.Now().UnixNano())
 		if e := os.WriteFile(backup, old, 0600); e != nil {
 			return "", fmt.Errorf("备份失败: %w", e)
 		}
@@ -72,4 +73,15 @@ func SaveFile(path string, d *Document) (string, error) {
 		return "", e
 	}
 	return backup, nil
+}
+
+func SaveFileChecked(path string, doc *Document, original []byte, existed bool) (string, error) {
+	current, e := os.ReadFile(path)
+	if e != nil && !errors.Is(e, os.ErrNotExist) {
+		return "", e
+	}
+	if (e == nil) != existed || !bytes.Equal(current, original) {
+		return "", errors.New("配置已被外部修改，请重新读取后合并")
+	}
+	return SaveFile(path, doc)
 }

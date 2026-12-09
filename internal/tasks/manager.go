@@ -27,12 +27,14 @@ type Task struct {
 }
 
 type Manager struct {
-	mu       sync.Mutex
-	tasks    map[string]*Task
-	order    []string
-	running  map[string]string
-	seq      int
-	OnChange func()
+	mu         sync.Mutex
+	tasks      map[string]*Task
+	order      []string
+	running    map[string]string
+	seq        int
+	OnChange   func()
+	OnComplete func(Task)
+	Limit      int
 }
 
 func NewManager() *Manager { return &Manager{tasks: map[string]*Task{}, running: map[string]string{}} }
@@ -58,6 +60,25 @@ func (m *Manager) Submit(ctx context.Context, key, kind, title string, fn func(c
 	m.tasks[id] = t
 	m.order = append(m.order, id)
 	m.running[key] = id
+	limit := m.Limit
+	if limit <= 0 {
+		limit = 100
+	}
+	for len(m.order) > limit {
+		removed := false
+		for i, oldID := range m.order {
+			old := m.tasks[oldID]
+			if old.State != Pending && old.State != Running {
+				delete(m.tasks, oldID)
+				m.order = append(m.order[:i], m.order[i+1:]...)
+				removed = true
+				break
+			}
+		}
+		if !removed {
+			break
+		}
+	}
 	m.mu.Unlock()
 	m.changed()
 	go func() {
@@ -75,6 +96,7 @@ func (m *Manager) Submit(ctx context.Context, key, kind, title string, fn func(c
 			m.changed()
 		}
 		err := fn(runCtx, stage)
+		cancel()
 		m.mu.Lock()
 		delete(m.running, key)
 		t.Updated = time.Now()
@@ -86,8 +108,32 @@ func (m *Manager) Submit(ctx context.Context, key, kind, title string, fn func(c
 		default:
 			t.State, t.Stage = Succeeded, "完成"
 		}
+		t.Cancel = nil
+		finished := *t
+		limit := m.Limit
+		if limit <= 0 {
+			limit = 100
+		}
+		for len(m.order) > limit {
+			removed := false
+			for i, oldID := range m.order {
+				old := m.tasks[oldID]
+				if old.State != Pending && old.State != Running {
+					delete(m.tasks, oldID)
+					m.order = append(m.order[:i], m.order[i+1:]...)
+					removed = true
+					break
+				}
+			}
+			if !removed {
+				break
+			}
+		}
 		m.mu.Unlock()
 		m.changed()
+		if m.OnComplete != nil {
+			m.OnComplete(finished)
+		}
 	}()
 	return id, nil
 }
@@ -138,7 +184,6 @@ func (m *Manager) Snapshot() []Task {
 }
 func (m *Manager) ClearFinished() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	keep := m.order[:0]
 	for _, id := range m.order {
 		t := m.tasks[id]
@@ -149,5 +194,6 @@ func (m *Manager) ClearFinished() {
 		}
 	}
 	m.order = keep
+	m.mu.Unlock()
 	m.changed()
 }

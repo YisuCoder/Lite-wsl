@@ -16,7 +16,9 @@ type Client struct {
 	Registry                 func() ([]platform.Registration, error)
 	Timeout                  time.Duration
 	mu                       sync.Mutex
+	probeMu                  sync.Mutex
 	probed, idSupported      bool
+	caps                     Capabilities
 	TerminalCommand, IDEPath string
 }
 
@@ -44,7 +46,10 @@ func (c *Client) call(ctx context.Context, long bool, input []byte, args ...stri
 		case strings.Contains(combined, "0x80370102"):
 			kind = "虚拟化不可用"
 		}
-		return "", fmt.Errorf("%s (exit=%d): %v\n%s%s", kind, r.ExitCode, e, out, errout)
+		if e != nil {
+			return "", fmt.Errorf("%s (exit=%d): %w\n%s%s", kind, r.ExitCode, e, out, errout)
+		}
+		return "", fmt.Errorf("%s (exit=%d): %s%s", kind, r.ExitCode, out, errout)
 	}
 	return out, nil
 }

@@ -216,7 +216,7 @@ func TestLaunchStrategies(t *testing.T) {
 	}
 	c.TerminalCommand = "cmd"
 	_ = c.Launch(context.Background(), "terminal", d, "")
-	if req = f.last(); req.Program != "cmd.exe" || req.Args[0] != "/c" {
+	if req = f.last(); req.Program != "wsl.exe" || !req.Visible {
 		t.Fatalf("%+v", req)
 	}
 	c.TerminalCommand = "alacritty -e $WSL -d $DISTRO_NAME"

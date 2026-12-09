@@ -1,6 +1,10 @@
 package app
 
-import "github.com/egoist/mygo/ui"
+import (
+	"github.com/egoist/mygo/ui"
+	"lite-wsl/internal/actions"
+	"strings"
+)
 
 func (a *App) viewActions(c *ui.Context) {
 	d := design(c)
@@ -13,7 +17,12 @@ func (a *App) viewActions(c *ui.Context) {
 			ui.Row(c).Gap(18).Children(func() {
 				sectionHeading(c, a.t("actions.library"), a.t("actions.libraryHint"), "actions")
 				ui.Spacer(c)
-				actionButton(c, a.t("actions.add"), "plus", primary).OnClick(func() { a.ActionEditorOpen = true })
+				actionButton(c, a.t("actions.add"), "plus", primary).OnClick(func() {
+					a.EditingActionID = ""
+					a.ActionDraft = actions.Action{Scope: "all"}
+					a.ActionDistrosText = ""
+					a.ActionEditorOpen = true
+				})
 			})
 			selected, hasSelected := a.SelectedDistro()
 			if hasSelected {
@@ -29,17 +38,29 @@ func (a *App) viewActions(c *ui.Context) {
 					ui.Text(c, a.t("actions.empty")).TextColor(d.Muted)
 				})
 			}
-			for i, act := range list {
+			shown := 0
+			for _, act := range list {
+				if hasSelected && !actions.Match(act, selected) {
+					continue
+				}
+				i := shown
+				shown++
 				if i > 0 {
 					separator(c)
 				}
 				ui.Row(c.Key(act.ID)).Gap(12).Children(func() {
 					ui.Column(c).Grow(1).Gap(7).Children(func() {
-						ui.Text(c, act.Name).FontSize(16).Bold()
+						ui.Text(c, act.Name).FontSize(copySize).Bold()
 						ui.Text(c, act.Command).Font("Consolas, Noto Sans Mono CJK SC, monospace").TextColor(d.Muted)
 						ui.Text(c, act.Scope).FontSize(captionSize).TextColor(d.Muted)
 					})
 					actionButton(c, a.t("actions.run")+" "+act.Name, "play", secondary).Disabled(!hasSelected).OnClick(func() { a.RunAction(act, selected); a.invalidate() })
+					iconButton(c, a.t("actions.edit")+" "+act.Name, "settings").OnClick(func() {
+						a.EditingActionID = act.ID
+						a.ActionDraft = act
+						a.ActionDistrosText = strings.Join(act.Distros, ",")
+						a.ActionEditorOpen = true
+					})
 					iconButton(c, a.t("actions.delete")+" "+act.Name, "trash").OnClick(func() { a.DeleteAction(act.ID); a.invalidate() })
 				})
 			}
@@ -47,6 +68,10 @@ func (a *App) viewActions(c *ui.Context) {
 		panel(c).Children(func() {
 			sectionHeading(c, a.t("actions.transfer"), a.t("actions.transferHint"), "backup")
 			field(c, "actions-path", a.t("actions.path"), a.t("actions.pathHint"), &a.ActionsPath)
+			ui.Row(c).Gap(8).Children(func() {
+				a.pathPicker(c, "actions-json-input", &a.ActionsPath, "open-json")
+				a.pathPicker(c, "actions-json-output", &a.ActionsPath, "save-json")
+			})
 			ui.Row(c).Gap(10).Justify(ui.End).Children(func() {
 				actionButton(c, a.t("actions.import"), "install", secondary).OnClick(func() {
 					if a.ActionsPath != "" {
@@ -95,9 +120,8 @@ func (a *App) viewActionEditor(c *ui.Context) {
 		ui.Row(c).Justify(ui.End).Gap(10).Children(func() {
 			actionButton(c, a.t("common.cancel"), "", secondary).OnClick(func() { a.ActionEditorOpen = false })
 			actionButton(c, a.t("actions.save"), "check", primary).OnClick(func() {
-				n := len(a.Actions.List())
 				a.AddAction()
-				if len(a.Actions.List()) > n {
+				if a.ActionErr == "" {
 					a.ActionEditorOpen = false
 				}
 				a.invalidate()

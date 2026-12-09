@@ -38,6 +38,9 @@ func (c *Client) Launch(ctx context.Context, kind string, d Distro, command stri
 	if e := ValidateName(d.Name); e != nil {
 		return e
 	}
+	c.mu.Lock()
+	terminalCommand, idePath := c.TerminalCommand, c.IDEPath
+	c.mu.Unlock()
 	r := platform.Request{Detached: true, Visible: true}
 	wslArgs := append(c.target(ctx, d), "--cd", "~")
 	if command != "" {
@@ -45,7 +48,7 @@ func (c *Client) Launch(ctx context.Context, kind string, d Distro, command stri
 	}
 	switch kind {
 	case "terminal":
-		term := strings.TrimSpace(c.TerminalCommand)
+		term := strings.TrimSpace(terminalCommand)
 		if term == "" {
 			term = "auto"
 		}
@@ -54,8 +57,9 @@ func (c *Client) Launch(ctx context.Context, kind string, d Distro, command stri
 			r.Program = "wt.exe"
 			r.Args = append([]string{"wsl.exe"}, wslArgs...)
 		case "cmd":
-			r.Program = "cmd.exe"
-			r.Args = append([]string{"/c", "start", "", "wsl.exe"}, wslArgs...)
+			// 经典控制台直接运行 wsl.exe，不经过 cmd.exe 的元字符解析。
+			r.Program = "wsl.exe"
+			r.Args = wslArgs
 		case "auto":
 			if _, e := exec.LookPath("wt.exe"); e == nil {
 				r.Program = "wt.exe"
@@ -79,7 +83,7 @@ func (c *Client) Launch(ctx context.Context, kind string, d Distro, command stri
 		r.Program = "explorer.exe"
 		r.Args = []string{`\\wsl.localhost\` + d.Name + `\`}
 	case "ide":
-		ide := strings.TrimSpace(c.IDEPath)
+		ide := strings.TrimSpace(idePath)
 		if ide == "" {
 			ide = "code"
 		}
@@ -94,4 +98,11 @@ func (c *Client) Launch(ctx context.Context, kind string, d Distro, command stri
 
 func expandToken(s string, d Distro) string {
 	return strings.NewReplacer("$DISTRO_NAME", d.Name, "$DISTRO_ID", d.ID, "$WSL", "wsl.exe").Replace(s)
+}
+
+func (c *Client) ConfigureLaunchers(terminal, ide string) {
+	c.mu.Lock()
+	c.TerminalCommand = terminal
+	c.IDEPath = ide
+	c.mu.Unlock()
 }

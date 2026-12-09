@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"github.com/egoist/mygo/ui"
 	"sync"
 
 	"lite-wsl/internal/actions"
@@ -11,18 +13,35 @@ import (
 )
 
 type Confirm struct {
-	Kind   string
-	Distro wsl.Distro
-	Input  string
-	Err    string
+	Kind                     string
+	Distro                   wsl.Distro
+	Input                    string
+	Err                      string
+	Text, Original, Identity string
 }
 
 type App struct {
-	Backend  Backend
-	Store    *settings.Store
-	Settings settings.Settings
-	Tasks    *tasks.Manager
-	Actions  *actions.Service
+	ConfAdvanced, GlobalAdvanced bool
+
+	Context context.Context
+
+	EditingActionID   string
+	WSLConfigOriginal string
+	WSLConfigExists   bool
+
+	DetailInfo  wsl.DetailInfo
+	DetailCaps  wsl.Capabilities
+	DetailErr   string
+	DetailBusy  bool
+	ManageOp    int
+	ManageValue string
+
+	ChoosePath func(string, func(string, error))
+	Backend    Backend
+	Store      *settings.Store
+	Settings   settings.Settings
+	Tasks      *tasks.Manager
+	Actions    *actions.Service
 	// Dispatch 把后台结果送回 UI 主线程；为 nil 时同步执行（仅测试与 demo）。
 	Dispatch   func(func())
 	Invalidate func()
@@ -35,6 +54,10 @@ type App struct {
 	// 下列状态仅控制视觉呈现，不改变业务任务与执行语义。
 	FilterIdx, BackupTab, SettingsTab           int
 	DetailOpen, ActionEditorOpen, TasksExpanded bool
+	DistroList                                  ui.ListState
+	ListIndex, DetailTab, VersionFilter         int
+	Loading                                     bool
+	ResourceLabels                              map[string][3]string
 	MoreDistro                                  string
 
 	Distros                []wsl.Distro
@@ -55,6 +78,10 @@ type App struct {
 	WSLConfigText, WSLConfigPath string
 	WSLConfigMsg, WSLConfigErr   string
 
+	ConfLoaded, ConfBusy                   bool
+	ConfOriginal, ConfIdentity             string
+	ConfGeneration                         uint64
+	RequestRefresh                         func()
 	ConfTarget, ConfText, ConfMsg, ConfErr string
 	DistroConf                             map[string]string
 
@@ -64,6 +91,7 @@ type App struct {
 	OnQuitConfirmed                        func()
 	OnQuitPrompt                           func()
 	ThemeApply                             func(string)
+	SystemDark                             func() bool
 	RuntimeApply                           func(settings.Settings)
 	Demo                                   bool
 	ActionDraft                            actions.Action

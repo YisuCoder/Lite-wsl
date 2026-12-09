@@ -283,6 +283,7 @@ func TestDistroConfigConfirmForStoppedAndWrite(t *testing.T) {
 	tt := ui.NewTester(a.View, 1280, 1200)
 	click(t, tt, "更多操作 Ubuntu")
 	click(t, tt, "发行版详情")
+	click(t, tt, "配置")
 	click(t, tt, "读取 wsl.conf")
 	if a.Confirm == nil || a.Confirm.Kind != "readconf" {
 		t.Fatal("停止发行版读取前缺少确认")
@@ -319,9 +320,9 @@ func TestActionsAddRunAndDelete(t *testing.T) {
 	tt := ui.NewTester(a.View, 1280, 1700)
 	click(t, tt, "自定义动作")
 	a.Selected = "Ubuntu"
+	click(t, tt, "添加动作")
 	a.ActionDraft = actions.Action{ID: "up", Name: "更新", Command: "sudo apt update", Scope: "all", RunInTerminal: true, RequiresSudo: true}
 	tt.Frame()
-	click(t, tt, "添加动作")
 	click(t, tt, "保存动作")
 	if len(a.Actions.List()) != 1 {
 		t.Fatalf("动作未保存: %q", a.ActionErr)

@@ -90,3 +90,30 @@ func TestPollerStartStopAndErrorNote(t *testing.T) {
 	var wg sync.WaitGroup
 	wg.Wait()
 }
+
+func TestForegroundIntervalsWithFakeClock(t *testing.T) {
+	fetched := make(chan struct{}, 8)
+	durations := make(chan time.Duration, 8)
+	p := NewPoller(3*time.Second, func(context.Context) (map[string]wsl.Resources, string) { fetched <- struct{}{}; return nil, "" }, nil)
+	p.Timer = func(d time.Duration) (<-chan time.Time, func()) {
+		durations <- d
+		return make(chan time.Time), func() {}
+	}
+	p.Start(context.Background())
+	<-fetched
+	if got := <-durations; got != 3*time.Second {
+		t.Fatal(got)
+	}
+	p.Configure(3*time.Second, false)
+	<-fetched
+	if got := <-durations; got != 30*time.Second {
+		t.Fatal(got)
+	}
+	p.Configure(10*time.Second, true)
+	<-fetched
+	if got := <-durations; got != 10*time.Second {
+		t.Fatal(got)
+	}
+	p.Stop()
+	<-p.Done()
+}

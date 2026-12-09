@@ -13,16 +13,20 @@ func (a *App) viewBackup(c *ui.Context) {
 				separator(c)
 				field(c, "import-name", a.t("backup.name"), a.t("backup.nameHint"), &a.ImportName)
 				field(c, "import-dir", a.t("backup.dir"), a.t("backup.dirHint"), &a.ImportDir)
+				a.pathPicker(c, "import-directory", &a.ImportDir, "new-directory")
 				field(c, "import-archive", a.t("backup.archive"), a.t("backup.archiveHint"), &a.ImportArchive)
+				a.pathPicker(c, "import-file", &a.ImportArchive, "open-tar")
 			case 1:
 				sectionHeading(c, a.t("backup.exportTitle"), a.t("backup.exportHint"), "backup")
 				a.viewBackupTarget(c)
 				field(c, "export-path", a.t("backup.archive"), a.t("backup.archiveHint"), &a.ExportPath)
+				a.pathPicker(c, "export-file", &a.ExportPath, "save-tar")
 			case 2:
 				sectionHeading(c, a.t("backup.cloneTitle"), a.t("backup.cloneHint"), "distros")
 				a.viewBackupTarget(c)
 				field(c, "clone-name", a.t("backup.name"), a.t("backup.nameHint"), &a.CloneName)
 				field(c, "clone-dir", a.t("backup.dir"), a.t("backup.dirHint"), &a.CloneDir)
+				a.pathPicker(c, "clone-directory", &a.CloneDir, "new-directory")
 			}
 			notice(c, a.BackupErr, true)
 			notice(c, a.BackupMsg, false)

@@ -63,3 +63,51 @@ func TestCanceledState(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 }
+
+func TestClearFinishedNotifiesOutsideLockAndPrunes(t *testing.T) {
+	m := NewManager()
+	m.Limit = 3
+	completed := make(chan struct{}, 1)
+	m.OnComplete = func(Task) { completed <- struct{}{} }
+	for i := 0; i < 8; i++ {
+		_, e := m.Submit(context.Background(), "k", "x", "完成", func(context.Context, func(string)) error { return nil })
+		if e != nil {
+			t.Fatal(e)
+		}
+		<-completed
+	}
+	if len(m.Snapshot()) > 3 {
+		t.Fatal("历史任务无限增长")
+	}
+	for _, task := range m.Snapshot() {
+		if task.Cancel != nil {
+			t.Fatal("完成后保留 cancel")
+		}
+	}
+	m.OnChange = func() { _ = m.Snapshot() }
+	done := make(chan struct{})
+	go func() { m.ClearFinished(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("回调重入锁死")
+	}
+}
+
+func TestPrunesAtSubmitWithRunningTasks(t *testing.T) {
+	m := NewManager()
+	m.Limit = 3
+	block := make(chan struct{})
+	done := make(chan struct{}, 10)
+	m.OnComplete = func(Task) { done <- struct{}{} }
+	m.Submit(context.Background(), "running", "x", "运行", func(ctx context.Context, stage func(string)) error { <-block; return nil })
+	for i := 0; i < 8; i++ {
+		m.Submit(context.Background(), "done", "x", "完成", func(ctx context.Context, stage func(string)) error { return nil })
+		<-done
+	}
+	if got := len(m.Snapshot()); got > 4 {
+		t.Fatalf("历史上限失控: %d", got)
+	}
+	close(block)
+	<-done
+}

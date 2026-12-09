@@ -29,7 +29,8 @@
 | --- | --- |
 | `internal/app/design.go` | 设计 token、按钮、图标按钮、面板、表单、标签页、提示和徽标样式 |
 | `internal/app/icons.go` | 自有 SVG 线形图标，统一视口与线宽 |
-| `internal/app/theme.go` | 将设计 token 应用到 MyGo 浅深主题 |
+| `internal/app/theme.go` | 解析 6 套主题与深浅模式，映射到 MyGo 主题 |
+| `internal/theme/` | 主题类型、内置中性主题、生成脚本与生成表 |
 | `internal/app/state.go` | 筛选、详情/动作弹层、页面标签与任务展开状态 |
 | `internal/app/view.go` | 主框架、侧栏、页头、确认弹层与紧凑任务栏 |
 | `internal/app/view_distros.go` | 发行版卡片、搜索筛选、空态、更多菜单、详情配置弹层 |
@@ -77,8 +78,43 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go list -tags mygo_nowebview \
 - 原有注销确认、全局关闭影响提示、任务失败、在线安装、设置持久化、停止态配置确认、自定义动作、任务取消测试继续通过。
 - Windows 构建成功：`dist/lite-wsl.exe` 为 PE32+ Windows GUI x86-64，约 17 MiB。
 - 构建文件清单选中 `webview2_env_off.go`，排除 `webview2_env.go`；固定版本前者定义 `webViewBuilt = false`。
-- 本轮构建 SHA-256：`66485df52748fe209f1bba9fbd034ea6e1278488dba067f31caa1939eddcedb8`。
+- 当前候选 SHA-256：`1628e065ba13e71a6de081288ebe73135d7158beb4a5eab72956f907d86cf10c`（`dist/candidate/lite-wsl.exe`）。
 
 ## 验证边界
 
 本轮图片是 MyGo 软件渲染器运行实际 View 的结果；Windows 的 DirectWrite、显示缩放和原生窗口装饰仍需桌面验收。本轮未重新启动 Windows 演示进程，旧进程不能代表本轮新构建。未访问真实发行版、改动用户配置或进行 git 暂存/提交/推送。
+
+
+## 应用标题栏（本轮修正）
+
+- 主窗口使用 `TitleBarStyle: mygo.TitleBarHidden`、`TitleBarHeight: 36`，保留 `Title` 供任务栏与 Alt-Tab 使用；不使用 `Frameless`，因此 Windows 阴影、圆角与四边缩放入口都在。
+- `app.viewApplicationTitleBar` 在 `View` 顶层画一条贯通整窗的标题栏：高度 `max(36, c.TitleBar().Height)`；左侧宽度与侧栏一致（窄窗 56），背景用 `d.Sidebar` 并带右边框，侧栏视觉上自然延伸上去；右侧用内容区背景。
+- 右侧 `Padding` 预留 `c.TitleBar().Right`（Windows 约 138），该区域不放应用控件；其余空白由 `.DragWindow()` 承担拖动与双击最大化/还原。`applicationTitleBarLayout` 会把负值或超出可用宽度的值夹到 `[0, width-sidebar]`，Linux/headless 的零值不会产生负 padding。
+- 品牌只在标题栏左侧出现一次（终端图标 + `Lite WSL`），窄窗只留图标。原侧栏顶部 38px 品牌行与底部 `Lite WSL 0.1` 已删除，侧栏第一项直接是“工作空间”，左下角只保留状态/任务信息。
+- 页面标题与刷新/导入/安装按钮仍在标题栏下方的原 header 内，不与标题栏重复。
+- `TestApplicationTitleBarLayout` 覆盖 Windows 标准按钮、rail、更高标题栏、零占用与负值；`TestTitleBarBrandAndNativeButtonReservation` 用 `ui.Tester.SetTitleBar(ui.TitleBar{Height:36, Right:138})` 注入非零按钮占用，断言拖动区右边界不超过 `width-138`、品牌只出现一次且不与原生按钮区重叠；`TestMainWindowKeepsNativeFrameWithHiddenTitleBar` 防回归 `Frameless`/`HideWindowButtons`。
+
+
+## 主题系统（当前检查点）
+
+- `Settings.Theme` 支持 `system`、`light`、`dark` 和 6 个固定 ID：`one-dark-pro`（默认）、`catppuccin-mocha`、`nord`、`gruvbox-dark`、`tokyo-night`、`dracula`；未知 ID 回退 `one-dark-pro`。
+- 色值来自 `docs/classic-themes.json`，由 `go run ./internal/theme/gen` 生成 `internal/theme/themes_gen.go`，运行时不解析 JSON。One Dark Pro 的强调色保持经典蓝 `#61afef`，不使用 Tern 提取表中的黄色。
+- `docs/tern-themes.json` 仅作研究资料保留，不参与构建或运行时。`NOTICE` 已注明配色参考来源，未复制代码、字体、图标或 CSS。
+- 设计令牌：chrome 13px、meta 12px、caption 11px、正文 14px；控件 28/32；圆角 6/8/12；边框为发丝线。`Hover` 为文字色 6% 叠加，`Pressed` 12%，`AccentSoft` 为强调色 12%（浅）/18%（深）叠加，全部由 sRGB 混合计算；主按钮文字按强调色对比度自动取黑或白；次要文字与状态色在页面和卡片背景上不足 4.5:1 时向主文字混合。
+- 设置页只展示 3 个模式卡片 + 6 张经典主题卡片，四色色板、深浅徽标、选中描边，一屏可比较；切换立即生效并写入设置文件。
+- 测试：`TestOneDarkProIsDefaultAndSystemFollowsAppearance`、`TestThemeSwitchPersistsAndReloads`、`TestInvalidThemeFallsBackToDefault`、`TestClassicThemeContrast`、`TestThemePickerShowsSixCardsAndSwitches`、`TestThemePickerFitsNarrowWindow`、`TestThemeSourceBeforeAppReady`，以及主题数据与 JSON 一致性测试。
+
+### 主题截图
+
+| 文件（`dist/previews-v2/`） | 尺寸 | 内容 |
+| --- | --- | --- |
+| `theme-one-dark-pro-1200x840.png` | 1200 × 840 | 默认主题主页 |
+| `theme-catppuccin-mocha-1200x840.png` | 1200 × 840 | Catppuccin Mocha |
+| `theme-nord-1200x840.png` | 1200 × 840 | Nord |
+| `theme-gruvbox-dark-1200x840.png` | 1200 × 840 | Gruvbox Dark |
+| `theme-tokyo-night-1200x840.png` | 1200 × 840 | Tokyo Night |
+| `theme-dracula-1200x840.png` | 1200 × 840 | Dracula |
+| `theme-one-dark-pro-800x600.png` | 800 × 600 | 默认主题窄窗 |
+| `settings-themes-1200x1000.png` | 1200 × 1000 | 主题选择器 |
+
+以上均为 `ui.NewTesterWith(a.View, ...).Image()`；真实 Windows 截图见 `dist/verification/titlebar-windows.png`（One Dark Pro + 原生窗口按钮）。

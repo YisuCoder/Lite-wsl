@@ -3,18 +3,19 @@ package app
 import (
 	"context"
 	"fmt"
+	"lite-wsl/internal/wsl"
 	"strings"
 	"sync"
 	"time"
-
-	"lite-wsl/internal/wsl"
 )
 
-// FetchResources 仅查询运行中的发行版；不会为了监控启动已停止发行版。
 func FetchResources(ctx context.Context, b Backend, ds []wsl.Distro) (map[string]wsl.Resources, string) {
 	res := map[string]wsl.Resources{}
 	var errs []string
 	for _, d := range ds {
+		if ctx.Err() != nil {
+			break
+		}
 		if d.State != wsl.Running {
 			continue
 		}
@@ -28,79 +29,135 @@ func FetchResources(ctx context.Context, b Backend, ds []wsl.Distro) (map[string
 	return res, strings.Join(errs, "; ")
 }
 
+// Poller 的 Stop 只取消上下文，不等待后台 Fetch 或 UI 回调。
+// Done 仅供测试和事件循环结束后的回收使用，不能在 UI 事件中等待。
 type Poller struct {
-	mu      sync.Mutex
-	busy    bool
-	stop    chan struct{}
-	done    chan struct{}
-	stopped bool
-	Every   time.Duration
-	Fetch   func(context.Context) (map[string]wsl.Resources, string)
-	Apply   func(map[string]wsl.Resources, string)
+	Timer func(time.Duration) (<-chan time.Time, func())
+
+	mu                                 sync.Mutex
+	busy, stopped, started, foreground bool
+	generation                         uint64
+	cancel                             context.CancelFunc
+	done                               chan struct{}
+	wake                               chan struct{}
+	Every                              time.Duration
+	Fetch                              func(context.Context) (map[string]wsl.Resources, string)
+	Apply                              func(map[string]wsl.Resources, string)
 }
 
 func NewPoller(every time.Duration, fetch func(context.Context) (map[string]wsl.Resources, string), apply func(map[string]wsl.Resources, string)) *Poller {
 	if every <= 0 {
 		every = 5 * time.Second
 	}
-	return &Poller{Every: every, Fetch: fetch, Apply: apply, stopped: true}
+	return &Poller{Every: every, Fetch: fetch, Apply: apply, stopped: true, foreground: true, wake: make(chan struct{}, 1)}
 }
-
-// FetchOnce 不重入：上一次探测未结束时直接跳过。
 func (p *Poller) FetchOnce(ctx context.Context) bool {
 	p.mu.Lock()
-	if p.busy {
+	if p.busy || ctx.Err() != nil {
 		p.mu.Unlock()
 		return false
 	}
 	p.busy = true
+	gen, managed := p.generation, p.started
 	p.mu.Unlock()
 	defer func() { p.mu.Lock(); p.busy = false; p.mu.Unlock() }()
 	res, note := p.Fetch(ctx)
-	if p.Apply != nil {
+	p.mu.Lock()
+	valid := ctx.Err() == nil && (!managed || (!p.stopped && gen == p.generation))
+	p.mu.Unlock()
+	if valid && p.Apply != nil {
 		p.Apply(res, note)
 	}
 	return true
 }
-
-func (p *Poller) Start(ctx context.Context) {
+func (p *Poller) Start(parent context.Context) {
 	p.mu.Lock()
 	if !p.stopped {
 		p.mu.Unlock()
 		return
 	}
+	ctx, cancel := context.WithCancel(parent)
+	p.cancel = cancel
 	p.stopped = false
-	p.stop = make(chan struct{})
+	p.started = true
+	p.generation++
 	p.done = make(chan struct{})
-	stop, done := p.stop, p.done
+	done := p.done
 	p.mu.Unlock()
 	go func() {
 		defer close(done)
-		tick := time.NewTicker(p.Every)
-		defer tick.Stop()
 		p.FetchOnce(ctx)
 		for {
+			p.mu.Lock()
+			every := p.Every
+			if !p.foreground {
+				every = max(30*time.Second, every*6)
+			}
+			p.mu.Unlock()
+			factory := p.Timer
+			if factory == nil {
+				factory = func(d time.Duration) (<-chan time.Time, func()) {
+					t := time.NewTimer(d)
+					return t.C, func() { t.Stop() }
+				}
+			}
+			ch, stop := factory(every)
 			select {
 			case <-ctx.Done():
+				stop()
 				return
-			case <-stop:
-				return
-			case <-tick.C:
-				p.FetchOnce(ctx)
+			case <-p.wake:
+				stop()
+			case <-ch:
 			}
+			if ctx.Err() != nil {
+				return
+			}
+			p.FetchOnce(ctx)
 		}
 	}()
 }
-
 func (p *Poller) Stop() {
 	p.mu.Lock()
-	if p.stopped {
+	p.stopped = true
+	p.generation++
+	cancel := p.cancel
+	p.cancel = nil
+	p.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+func (p *Poller) Done() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.done == nil {
+		ch := make(chan struct{})
+		close(ch)
+		return ch
+	}
+	return p.done
+}
+func (p *Poller) Configure(every time.Duration, foreground bool) {
+	p.mu.Lock()
+	if p.Every == every && p.foreground == foreground {
 		p.mu.Unlock()
 		return
 	}
-	p.stopped = true
-	stop, done := p.stop, p.done
+	p.Every = every
+	p.foreground = foreground
 	p.mu.Unlock()
-	close(stop)
-	<-done
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
 }
+
+func (p *Poller) Refresh() {
+	select {
+	case p.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (p *Poller) Active() bool { p.mu.Lock(); defer p.mu.Unlock(); return p.started && !p.stopped }

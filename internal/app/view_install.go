@@ -21,7 +21,7 @@ func (a *App) viewInstall(c *ui.Context) {
 			}
 			ui.Row(c.Key(o.Name)).Gap(14).Padding(5, 0).Children(func() {
 				ui.Box(c).Size(42, 42).Radius(12).Background(d.AccentSoft).Center().Children(func() { ui.Icon(c, icons["terminal"]).FontSize(23).TextColor(d.Accent) })
-				ui.Column(c).Grow(1).Gap(6).Children(func() { ui.Text(c, o.Name).FontSize(16).Bold(); ui.Text(c, o.Description).TextColor(d.Muted) })
+				ui.Column(c).Grow(1).Gap(6).Children(func() { ui.Text(c, o.Name).FontSize(copySize).Bold(); ui.Text(c, o.Description).TextColor(d.Muted) })
 				actionButton(c, a.t("install.install")+" "+o.Name, "plus", secondary).OnClick(func() { a.Install(o.Name); a.invalidate() })
 			})
 		}

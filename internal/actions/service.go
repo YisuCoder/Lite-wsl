@@ -18,7 +18,7 @@ type Action struct {
 	ID              string   `json:"id"`
 	Name            string   `json:"name"`
 	Command         string   `json:"command"`
-	Scope           string   `json:"scope"` // all | specific | pattern
+	Scope           string   `json:"scope"` // 范围：all / specific / pattern
 	Distros         []string `json:"distros,omitempty"`
 	Pattern         string   `json:"pattern,omitempty"`
 	RunInTerminal   bool     `json:"runInTerminal"`
@@ -178,6 +178,7 @@ var token = regexp.MustCompile(`\$\{?DISTRO_(NAME|ID)\}?`)
 
 func shellQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'" }
 
+// Expand 仅生成独立参数形式的显示预览；执行路径使用环境变量，不使用文本替换。
 func Expand(command string, d wsl.Distro) string {
 	return token.ReplaceAllStringFunc(command, func(m string) string {
 		if strings.Contains(m, "NAME") {
@@ -210,16 +211,23 @@ func Run(ctx context.Context, r Runner, a Action, d wsl.Distro) (string, error) 
 	if e := a.Validate(); e != nil {
 		return "", e
 	}
-	if a.RequiresStopped && d.State == wsl.Running {
+	if !Match(a, d) {
+		return "", errors.New("该发行版不在动作范围内")
+	}
+	if a.RequiresStopped && d.State != wsl.Stopped {
 		return "", errors.New("该动作要求发行版已停止")
 	}
-	cmd := Expand(a.Command, d)
+	// 变量通过环境参数传入，避免把发行版名拼入用户命令的引号上下文。
+	cmd := "env " + shellQuote("DISTRO_NAME="+d.Name) + " " + shellQuote("DISTRO_ID="+d.ID) + " sh -lc " + shellQuote(a.Command)
+	if a.RequiresSudo {
+		if !a.RunInTerminal {
+			return "", errors.New("需要 sudo 的动作必须勾选“在终端运行”，密码只在终端交互")
+		}
+		cmd = "sudo -- " + cmd
+	}
 	if a.RunInTerminal {
 		return "", r.Launch(ctx, "terminal", d, cmd)
 	}
-	if a.RequiresSudo {
-		return "", errors.New("需要 sudo 的动作必须勾选“在终端运行”，密码只在终端交互")
-	}
-	out, e := r.Exec(ctx, d, false, nil, "sh", "-lc", cmd)
+	out, e := r.Exec(ctx, d, false, nil, "env", "DISTRO_NAME="+d.Name, "DISTRO_ID="+d.ID, "sh", "-lc", a.Command)
 	return out, e
 }

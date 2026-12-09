@@ -1,0 +1,130 @@
+package app
+
+import (
+	"context"
+	"github.com/egoist/mygo/ui"
+	"lite-wsl/internal/actions"
+	"lite-wsl/internal/tasks"
+	"lite-wsl/internal/wsl"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type advancedFake struct{ *fakeBackend }
+
+func (f advancedFake) Capabilities(context.Context) (wsl.Capabilities, error) {
+	return wsl.Capabilities{Move: true, Resize: true, DefaultUser: true, Convert: true}, nil
+}
+func (f advancedFake) Details(context.Context, wsl.Distro) (wsl.DetailInfo, error) {
+	return wsl.DetailInfo{ID: "fake-guid", Path: "D:\\WSL\\Ubuntu", VHDKnown: true, VHDBytes: 4096, WSLVersion: "WSL mock"}, nil
+}
+func (f advancedFake) SystemInfo(context.Context, wsl.Distro) (string, error) {
+	return "NAME=Mock Linux", nil
+}
+func (f advancedFake) Manage(_ context.Context, d wsl.Distro, op, value string) error {
+	f.record("manage:"+op, d.Name, value)
+	return nil
+}
+func TestManagementWorkflowAndFilePicker(t *testing.T) {
+	fb := &fakeBackend{distros: []wsl.Distro{{Name: "Ubuntu", State: wsl.Stopped, Version: 2}}}
+	a, _ := newTestApp(t, fb)
+	a.Backend = advancedFake{fb}
+	a.Select("Ubuntu")
+	a.DetailOpen = true
+	tt := ui.NewTester(a.View, 1200, 840)
+	click(t, tt, "管理")
+	click(t, tt, "转换 WSL 1 / 2")
+	a.ManageValue = "1"
+	tt.Frame()
+	click(t, tt, "确认")
+	if a.Confirm == nil || len(fb.callsOf("manage:")) != 0 {
+		t.Fatal("确认前执行了管理操作")
+	}
+	click(t, tt, "确认")
+	waitTask(t, a, tasks.Succeeded)
+	if got := fb.callsOf("manage:version"); len(got) != 1 || got[0].detail != "1" {
+		t.Fatalf("%+v", got)
+	}
+	a.Page = "backup"
+	a.BackupTab = 0
+	a.ImportName = "New"
+	parent := t.TempDir()
+	a.ChoosePath = func(kind string, apply func(string, error)) {
+		if kind != "new-directory" {
+			t.Errorf("kind=%s", kind)
+		}
+		apply(parent, nil)
+	}
+	tt.Frame()
+	click(t, tt, "选择父目录…")
+	if a.ImportDir != filepath.Join(parent, "New") {
+		t.Fatal(a.ImportDir)
+	}
+}
+func TestActionEditAndScopeFiltering(t *testing.T) {
+	a := previewApp(t)
+	list := []actions.Action{{ID: "one", Name: "Ubuntu命令", Command: "true", Scope: "specific", Distros: []string{"Ubuntu"}}, {ID: "two", Name: "Debian命令", Command: "true", Scope: "specific", Distros: []string{"Debian"}}}
+	if e := a.Actions.Save(list); e != nil {
+		t.Fatal(e)
+	}
+	a.Select("Ubuntu")
+	a.Page = "actions"
+	tt := ui.NewTester(a.View, 1200, 1000)
+	if tt.HasText("Debian命令") {
+		t.Fatal("范围外动作仍显示")
+	}
+	click(t, tt, "编辑 Ubuntu命令")
+	a.ActionDraft.Command = "printf changed"
+	tt.Frame()
+	click(t, tt, "保存动作")
+	if got := a.Actions.List(); len(got) != 2 || got[0].Command != "printf changed" {
+		t.Fatalf("编辑未保存: %+v", got)
+	}
+}
+func TestKeyboardListAndMenuEsc(t *testing.T) {
+	a := previewApp(t)
+	tt := ui.NewTester(a.View, 1200, 840)
+	click(t, tt, "Ubuntu")
+	tt.Key(0, ui.KeyDown)
+	tt.Frame()
+	if a.Selected != "Debian" {
+		t.Fatalf("方向键未选择下一行: %s", a.Selected)
+	}
+	click(t, tt, "更多操作 Debian")
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !tt.Focused("更多操作 Debian") {
+		t.Fatal("菜单 Esc 未恢复焦点")
+	}
+	if strings.Contains(texts(tt), "注销发行版") {
+		t.Fatal("Esc 意外打开注销")
+	}
+}
+
+func TestGlobalConfigConflictAndClearConfirmation(t *testing.T) {
+	a := previewApp(t)
+	path := filepath.Join(t.TempDir(), ".wslconfig")
+	a.WSLConfigPath = path
+	if e := os.WriteFile(path, []byte("[wsl2]\nmemory=4GB"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	a.LoadWSLConfig()
+	a.WSLConfigText = ""
+	a.SaveWSLConfig()
+	if a.Confirm == nil || a.Confirm.Kind != "clearglobal" {
+		t.Fatal("清空全局配置缺少确认")
+	}
+	a.Confirm = nil
+	a.WSLConfigText = "[wsl2]\nmemory=8GB"
+	os.WriteFile(path, []byte("# external\n[wsl2]\nmemory=16GB"), 0600)
+	a.SaveWSLConfig()
+	if !strings.Contains(a.WSLConfigErr, "外部修改") {
+		t.Fatal(a.WSLConfigErr)
+	}
+	b, _ := os.ReadFile(path)
+	if !strings.Contains(string(b), "16GB") {
+		t.Fatal("覆盖了外部更改")
+	}
+}

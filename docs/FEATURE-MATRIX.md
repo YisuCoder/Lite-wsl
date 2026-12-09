@@ -1,0 +1,67 @@
+# 功能矩阵（对照上游 USER-GUIDE）
+
+分类严格区分证据等级：
+
+- **模拟验证**：fake runner／临时目录／headless View 测试通过，未对真实发行版执行。
+- **真实只读**：2026-12-09 在宿主执行的 `wsl --version`、`--list --verbose`、`--help`、注册表读取与 VHD 文件元数据读取。
+- **真实写操作**：未执行。本轮禁止启停、安装、注销、转换、配置写入与真实扩容／移动。
+- **缺失**：没有实现，或首版明确不做入口。
+
+`docs/USER-GUIDE` 来自只读参考项目 `/home/suyu/wsl-ui/docs/USER-GUIDE.md`。测试通过不等于真实 WSL 操作验证。
+
+| 上游功能 | 状态 | UI 路径 | 后端／测试证据 | 边界与说明 |
+| --- | --- | --- | --- | --- |
+| 列表、状态、WSL 版本、默认项 | 模拟验证 + 真实只读 | 发行版列表、详情概览 | `internal/wsl/client.go`、`parse.go`；`wsl_test.go`；`dist/verification/wsl-readonly.json` | 宿主查询到 Ubuntu 与 archlinux，均为 Running / 2，默认 Ubuntu |
+| 搜索、状态筛选、WSL 版本筛选 | 模拟验证 | 列表工具栏 | `view_distros.go`、`advanced_test.go`、`visual_test.go` | 只构建可见行；筛选变化时必须刷新选择，已覆盖 |
+| 运行、停止、重启、设默认、注销、全局 shutdown | 模拟验证 | 行内启停、更多菜单、详情、确认弹层 | `app_test.go`、`safety_test.go` | 注销必须输入精确名称；停止/重启/关闭均有确认 |
+| 终端、Explorer、IDE | 模拟验证（launcher 参数） | 行内终端、更多菜单、详情 | `wsl_test.go::TestLaunchStrategies`、`internal/wsl/lifecycle.go` | 真实窗口是否出现未验证；cmd 模式已改为参数直传 |
+| 在线安装 | 模拟验证 | 在线安装页 | `install.go`、`app_test.go` | 受 `wsl --list --online` 与 `--install --no-launch` 能力影响；未真实安装 |
+| tar 导入、导出、克隆 | 模拟验证 + Native 选择器接线 | 导入/导出/克隆标签页 | `backup.go`、`backup_test.go` | 导出禁止覆盖；克隆清理自有临时目录；真实文件选择未在 Windows 点击验收 |
+| 启动耗时与资源文字 | 模拟验证 + 真实只读阴性核实 | 列表资源列、详情、底栏 | `resources.go`、`resource_format.go`、`poller_test.go` | 明确标为共享 VM 内存、df 根文件系统、load；未实现 CPU%，未用 load 冒充 |
+| 安装路径、GUID、VHD 文件名大小 | 模拟验证 + 真实只读 | 详情概览 | `manage.go`、`wsl-readonly.json`、`registry-readonly.txt` | VHD 大小是文件字节数，不是虚拟容量 |
+| Linux 系统信息 | 模拟验证 | 详情概览 | `manage.go::SystemInfo` | 停止态拒绝查询且不自动启动；真实读取未执行 |
+| `.wslconfig` 编辑 | 模拟验证 | 设置 → WSL 全局配置 | `wslconfig.go`、`ini.go`、`app_test.go`、`ini_test.go` | 混合换行、BOM、注释与未知键保留；外部修改冲突检测；清空需确认 |
+| `.wslconfig` 结构化字段 | 模拟验证 | 设置 → WSL 全局配置 | `config/fields.go`、`view_settings.go` | 内存、CPU、swap、网络模式；不支持的选项不静默写入 |
+| `wsl.conf` 编辑 | 模拟验证 | 详情 → 配置 | `distroconfig.go`、`ini.go`、`safety_test.go` | 读取前禁止保存；目标身份与原文版本校验；root 原子写入；清空需确认 |
+| `wsl.conf` 结构化字段 | 模拟验证 | 详情 → 配置 | `config/fields.go`、`config_fields.go` | systemd、默认用户、interop；其余走保留式高级文本 |
+| 配置冲突检测 | 模拟验证 | 配置页错误提示 | `safety_test.go`、`advanced_test.go` | 外部修改时拒绝覆盖；全局配置使用字节比较 |
+| 自定义动作新增/编辑/删除/运行 | 模拟验证 | 自定义动作页 | `actions/service.go`、`advanced_test.go` | 编辑已接线；运行前重新读取目标身份 |
+| 动作 scope 与 sudo | 模拟验证 | 动作页；终端 | `actions/service_test.go` | 后端与 UI 都拒绝范围外执行；sudo 仅在终端运行 |
+| 动作变量 | 模拟验证 | 动作表单 | `actions/service_test.go` | `DISTRO_NAME` / `DISTRO_ID` 通过环境参数传递，不拼入 shell 源码；`HOME`/`USER`/`WINDOWS_HOME` 未实现 |
+| 动作导入/导出 | 模拟验证 + Native 选择器接线 | JSON 路径与浏览按钮 | `service.go`、`file_picker.go` | 导入替换当前库，需用户选择文件；真实点击未验收 |
+| 任务活动、失败原文、取消 | 模拟验证 | 任务活动页、底栏 | `tasks/manager.go`、`poller_test.go`、`safety_test.go` | 锁外通知、历史数量限制、取消保留 WSL 作业语义提示 |
+| 移动安装目录 | 模拟验证 | 详情 → 管理 | `manage.go`、`manage_test.go` | 能力探测；必须已停止；目标必须不存在；刷新注册表路径核对 |
+| 磁盘扩容 | 模拟验证 | 详情 → 管理 | `manage.go`、`manage_test.go` | 需能力支持；必须无运行中发行版；不自动 shutdown；整数单位 |
+| WSL 1/2 转换 | 模拟验证 | 详情 → 管理 | `manage.go`、`manage_test.go` | 能力探测；必须停止；执行后列表核对版本 |
+| 默认用户 | 模拟验证 | 详情 → 管理 / wsl.conf | `manage.go`、`fields.go` | 优先 `--set-default-user`（能力支持）；否则明确提示用 wsl.conf |
+| 托盘、关闭到托盘、主题、双语、设置持久化 | 模拟验证（桌面集成未验收） | 设置、窗口生命周期 | `main.go`、`tray.go`、`settings/store.go`、`app_test.go` | 托盘创建失败保留窗口入口；桌面托盘交互未人工验收 |
+| 主题 | 已实现（真实渲染测试 + Windows 截图） | 设置 → 外观 | `internal/theme/`、`internal/app/theme.go`、`view_settings.go` | 6 套经典主题 + system/light/dark；One Dark Pro 默认；无自定义编辑器 |
+| 远程桌面 xrdp、GPU 状态、磁盘挂载、VHD 压缩、重命名、OCI/LXC/URL 安装、注册表安装源 | 缺失 | 无入口 | - | 已在 README 列为后续；本轮未实现，避免占位按钮 |
+| 状态栏 WSL IP、挂载数量、健康状态详情 | 缺失 | 无入口 | - | 未把系统 IP 或挂载状态作为本轮功能 |
+| 多语言（15 种）、RTL、自动检测 | 缺失（仅中文/英文） | 设置 | `i18n` | 中英完整，其他语言不做占位 |
+
+## 本轮修复的装配缺陷
+
+| 缺陷 | 修复 | 证据 |
+| --- | --- | --- |
+| `RuntimeApply` 未赋值，终端/IDE 设置不生效 | main 注入启动器与轮询配置 | `main.go`；`ConfigureLaunchers` 测试 |
+| 轮询只更新资源，不更新列表/默认项 | 快照同时应用列表、默认项、状态、资源 | `TestSnapshotUpdatesStatesAndAvoidsUnchangedRedraw` |
+| Stop 等待 Fetch/UI，可能阻塞事件循环 | 可取消上下文，Stop 不等待，结果提交核对代际与存活标志 | `TestStopCancelsFetchWithoutWaitingForUI` |
+| `win.Update` 无变化仍重绘 | 快照比较后才 invalidation | 同上 |
+| 前后台同一频率 | 隐藏/失焦至少 30 秒，并合并配置唤醒 | `TestForegroundIntervalsWithFakeClock` |
+| `ClearFinished` 持锁回调 | 锁外通知，任务完成回收取消函数，历史上限 | `TestClearFinishedNotifiesOutsideLockAndPrunes` |
+| 动作 scope 不生效、sudo 语义缺失 | 后端拒绝范围外；sudo 走交互终端 | `TestScopeRejectedAndSudoUsesInteractiveTerminal` |
+| 未读取配置即可保存 | 读取成功、目标身份、原文版本三重保护 | `TestConfigRequiresLoadedIdentityAndDetectsConflict` |
+| 混合换行/BOM 往返丢格式 | 逐行保存结束符 | `TestMixedNewlinesPreserved` |
+| 清空配置误覆盖 | 明确确认弹层 | `safety_test.go` |
+| 任务输出把终端启动当成功 | 终端结果明确提示在终端查看 | `app.go` |
+| 资源标签把 load 当 CPU、df 当 VHD | 标签和详情说明严格区分，VHD 取文件大小 | `resource_format.go`、`manage.go` |
+| 导入失败清理不确定数据 | 失败不删除安装目录，保留 WSL 可能创建的 VHD | `backup_test.go` |
+
+## 证据边界
+
+- Windows demo 采样来自本轮自建候选，只启动脚本自有进程；未启停用户发行版，未写入用户 `.wslconfig` 或发行版配置。
+- 真实发行版写操作（启停、安装、注销、移动、扩容、转换、配置保存）本轮未执行。任何“可用”结论仅表示代码路径与模拟契约通过，不表示用户环境已验证。
+- 真实 GUI 菜单、Native Dialog、托盘、焦点、窗口缩放未人工观察；headless 渲染仅代表 MyGo 软件渲染器。
+- `--manage --move` / `--resize` / `--set-default-user` 的能力探测基于当前 `wsl --help` 文本；该帮助在当前 WSL 3.0.5 上返回码为 255，已按内容识别，但仍需真实临时发行版验证。
+- 上游授权的 GPL-3.0／BUSL-1.1 冲突仍未解决。

@@ -90,3 +90,40 @@ func TestValidateSaveImportAndRun(t *testing.T) {
 		t.Fatal("损坏导入应失败")
 	}
 }
+
+func TestScopeRejectedAndSudoUsesInteractiveTerminal(t *testing.T) {
+	f := &fakeRunner{}
+	a := Action{ID: "root", Name: "管理", Command: "id -u", Scope: "specific", Distros: []string{"Ubuntu"}, RequiresSudo: true, RunInTerminal: true}
+	if _, e := Run(context.Background(), f, a, wsl.Distro{Name: "Debian"}); e == nil || f.launched != "" {
+		t.Fatal("范围外仍执行")
+	}
+	if _, e := Run(context.Background(), f, a, wsl.Distro{Name: "Ubuntu"}); e != nil {
+		t.Fatal(e)
+	}
+	if f.launched != "sudo -- env 'DISTRO_NAME=Ubuntu' 'DISTRO_ID=' sh -lc 'id -u'" {
+		t.Fatalf("sudo 未提升整个命令: %q", f.launched)
+	}
+}
+
+type boundaryRunner struct{ args []string }
+
+func (f *boundaryRunner) Launch(context.Context, string, wsl.Distro, string) error { return nil }
+func (f *boundaryRunner) Exec(ctx context.Context, d wsl.Distro, root bool, input []byte, args ...string) (string, error) {
+	f.args = args
+	return "", nil
+}
+func TestVariablesUseEnvironmentArgumentsEvenInsideQuotes(t *testing.T) {
+	f := &boundaryRunner{}
+	d := wsl.Distro{Name: `x"$(id)'&`, ID: "{id}"}
+	command := `printf '%s' "$DISTRO_NAME"`
+	_, e := Run(context.Background(), f, Action{ID: "a", Name: "a", Scope: "all", Command: command}, d)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(f.args) != 6 || f.args[0] != "env" || f.args[1] != "DISTRO_NAME="+d.Name || f.args[5] != command {
+		t.Fatalf("参数边界错误: %q", f.args)
+	}
+	if strings.Contains(f.args[5], d.Name) {
+		t.Fatal("发行版名被拼进用户 shell 源码")
+	}
+}

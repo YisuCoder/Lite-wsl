@@ -81,3 +81,28 @@ func TestDistroConfigRootWrite(t *testing.T) {
 		t.Fatalf("%s", f.written)
 	}
 }
+
+type checkedExecutor struct {
+	input  []byte
+	script string
+}
+
+func (f *checkedExecutor) Exec(ctx context.Context, d wsl.Distro, root bool, input []byte, args ...string) (string, error) {
+	f.input = input
+	f.script = args[len(args)-1]
+	return "", nil
+}
+func TestCheckedWriteCarriesExpectedVersionAndSeparateInput(t *testing.T) {
+	f := &checkedExecutor{}
+	text := "[boot]\ncommand=echo '$()'\n"
+	_, e := WriteDistroChecked(context.Background(), f, wsl.Distro{Name: "Ubuntu"}, text, "original")
+	if e != nil {
+		t.Fatal(e)
+	}
+	if string(f.input) != text || strings.Contains(f.script, "command=echo") {
+		t.Fatal("配置被拼入命令而非 stdin")
+	}
+	if strings.Count(f.script, "check_version") != 3 || !strings.Contains(f.script, "sha256sum") || !strings.Contains(f.script, "mktemp") {
+		t.Fatal("缺少版本校验/原子写入")
+	}
+}

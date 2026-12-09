@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"lite-wsl/internal/theme"
 )
 
 type Settings struct {
@@ -19,7 +21,7 @@ type Settings struct {
 }
 
 func Defaults() Settings {
-	return Settings{Language: "zh", Theme: "system", CloseToTray: true, TerminalCommand: "auto", PollSeconds: 5}
+	return Settings{Language: "zh", Theme: theme.Default, CloseToTray: true, TerminalCommand: "auto", PollSeconds: 5}
 }
 
 type Store struct{ Path string }
@@ -30,10 +32,8 @@ func (s Settings) Validate() error {
 	if s.Language != "zh" && s.Language != "en" {
 		return errors.New("语言只能是 zh 或 en")
 	}
-	switch s.Theme {
-	case "light", "dark", "system":
-	default:
-		return errors.New("主题只能是 light、dark 或 system")
+	if !theme.Valid(s.Theme) {
+		return errors.New("主题必须是 system、light、dark 或 6 套经典主题之一")
 	}
 	if s.PollSeconds < 2 || s.PollSeconds > 120 {
 		return errors.New("轮询间隔需在 2-120 秒")
@@ -62,9 +62,11 @@ func (s *Store) Load() (Settings, error) {
 	if v.Language == "" {
 		v.Language = def.Language
 	}
+	// 旧版本或手写的未知主题回退默认，而不是让整份设置失效。
 	if v.Theme == "" {
 		v.Theme = def.Theme
 	}
+	v.Theme = theme.Normalize(v.Theme)
 	if v.PollSeconds == 0 {
 		v.PollSeconds = def.PollSeconds
 	}

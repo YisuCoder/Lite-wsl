@@ -23,6 +23,7 @@ func previewApp(t *testing.T) *App {
 		"Ubuntu":      {Memory: "MemTotal:  8388608 kB\nMemAvailable:  6291456 kB", Disk: "Filesystem Size Used Avail Use% Mounted on\n/dev/sdc 256G 18G 238G 8% /", Load: "0.12 0.08 0.04 1/120 2048"},
 		"Ubuntu-Work": {Memory: "MemTotal:  8388608 kB\nMemAvailable:  6291456 kB", Disk: "Filesystem Size Used Avail Use% Mounted on\n/dev/sdd 128G 12G 116G 10% /", Load: "0.04 0.06 0.02 1/96 1024"},
 	}
+	a.RebuildResourceLabels()
 	return a
 }
 
@@ -53,6 +54,10 @@ func TestExportPreviews(t *testing.T) {
 		t.Run(scene.name, func(t *testing.T) {
 			a := previewApp(t)
 			a.Page = scene.page
+			if scene.page == "distros" && scene.name != "confirm-dark" {
+				a.Select("Ubuntu")
+				a.DetailOpen = true
+			}
 			if scene.name == "install-dark" {
 				a.Online = []wsl.Online{{Name: "Ubuntu-24.04", Description: "Ubuntu 24.04 LTS"}, {Name: "Debian", Description: "Debian GNU/Linux"}}
 			}
@@ -60,6 +65,7 @@ func TestExportPreviews(t *testing.T) {
 				a.AskLifecycle("unregister", a.Distros[1])
 			}
 			tt := ui.NewTesterWith(a.View, int(scene.width), int(scene.height), ui.TesterOptions{Dark: scene.dark})
+			tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
 			if !tt.HasText("Lite WSL") {
 				t.Fatal("应用未渲染")
 			}
@@ -99,6 +105,7 @@ func TestFilterEmptyAndDetailsAreSeparate(t *testing.T) {
 	}
 	click(t, tt, "更多操作 Debian")
 	click(t, tt, "发行版详情")
+	click(t, tt, "配置")
 	if !tt.HasText("读取 wsl.conf") {
 		t.Fatal("详情弹层缺少配置入口")
 	}
@@ -132,7 +139,7 @@ func TestPrimaryActionsAndThemeSwitch(t *testing.T) {
 	a := previewApp(t)
 	fb := a.Backend.(*fakeBackend)
 	tt := ui.NewTester(a.View, 1280, 1000)
-	click(t, tt, "终端")
+	click(t, tt, "终端 Ubuntu")
 	if got := fb.callsOf("launch:terminal"); len(got) != 1 || got[0].target != "Ubuntu" {
 		t.Fatalf("终端目标错误: %+v", got)
 	}
@@ -164,11 +171,30 @@ func TestPrimaryActionsAndThemeSwitch(t *testing.T) {
 func TestNarrowWindowKeepsPrimaryActionsReachable(t *testing.T) {
 	a := previewApp(t)
 	tt := ui.NewTester(a.View, 800, 900)
-	click(t, tt, "终端")
+	click(t, tt, "终端 Ubuntu")
 	click(t, tt, "更多操作 Ubuntu")
 	click(t, tt, "发行版详情")
+	click(t, tt, "配置")
 	if !tt.HasText("读取 wsl.conf") {
 		t.Fatal("窄窗详情不可达")
 	}
 	click(t, tt, "关闭")
+}
+
+func TestFilterKeepsSelectionValid(t *testing.T) {
+	a := previewApp(t)
+	a.Select("Ubuntu")
+	a.DetailOpen = true
+	a.FilterIdx = 2 // 仅已停止
+	indices := a.filteredDistros()
+	if len(indices) == 0 {
+		t.Fatal("测试夹具无停止态")
+	}
+	a.ListIndex = 0
+	selected := a.Distros[indices[0]].Name
+	tt := ui.NewTester(a.View, 1200, 840)
+	tt.Frame()
+	if a.Selected != selected {
+		t.Fatalf("筛选后选择仍为 %q，但第一行是 %q", a.Selected, selected)
+	}
 }

@@ -11,104 +11,94 @@ import (
 
 func (a *App) View(c *ui.Context) {
 	a.configureDesign(c)
-	ui.Row(c).Fill().Children(func() {
-		a.viewNavigation(c)
-		ui.Column(c).Grow(1).FillHeight().MinWidth(0).Children(func() {
-			a.viewHeader(c)
-			ui.Scroll(c.Key("page-scroll-" + a.Page)).Grow(1).Children(func() {
-				ui.Column(c).FillWidth().MaxWidth(1200).Margin(0, ui.Auto).Padding(24, pagePadding, 28).Gap(20).Children(func() {
-					notice(c, a.Toast, false)
-					if a.ListErr != "" {
-						notice(c, a.t("status.wslMissing")+"\n"+a.ListErr, true)
-					}
-					switch a.Page {
-					case "distros":
-						a.viewDistros(c)
-					case "install":
-						a.viewInstall(c)
-					case "backup":
-						a.viewBackup(c)
-					case "settings":
-						a.viewSettings(c)
-					case "actions":
-						a.viewActions(c)
-					}
-				})
-			})
-			a.viewTasks(c)
-		})
-	})
-	if a.DetailOpen {
-		a.viewDetailDialog(c)
+	if c.Shortcut(0, ui.KeyF5) {
+		a.Refresh()
 	}
+	ui.Column(c).Fill().Children(func() {
+		a.viewApplicationTitleBar(c)
+		ui.Row(c).Grow(1).FillWidth().MinHeight(0).Children(func() {
+			a.viewNavigation(c)
+			ui.Column(c).Grow(1).FillHeight().MinWidth(0).Children(func() {
+				a.viewHeader(c)
+				if a.Page == "distros" {
+					a.viewDistros(c)
+				} else {
+					ui.Scroll(c.Key("page-scroll-" + a.Page)).Grow(1).Children(func() {
+						ui.Column(c).FillWidth().MaxWidth(1100).Padding(20).Gap(16).Children(func() {
+							notice(c, a.Toast, false)
+							switch a.Page {
+							case "install":
+								a.viewInstall(c)
+							case "backup":
+								a.viewBackup(c)
+							case "settings":
+								a.viewSettings(c)
+							case "actions":
+								a.viewActions(c)
+							case "activity":
+								a.viewActivity(c)
+							}
+						})
+					})
+				}
+			})
+		})
+		a.viewTasks(c)
+	})
 	if a.Confirm != nil {
 		a.viewConfirm(c)
 	}
 }
-
 func (a *App) viewNavigation(c *ui.Context) {
 	d := design(c)
-	ui.Column(c).Width(sidebarWidth).Shrink(0).FillHeight().Padding(24, 16, 16).Gap(6).Background(d.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(d.Border).Children(func() {
-		ui.Row(c).Gap(10).Padding(0, 8, 30).Children(func() {
-			ui.Box(c).Size(36, 36).Radius(11).Gradient(ui.Hex("#8B65E6"), ui.Hex("#6040C7"), 135).Center().Children(func() { ui.Icon(c, icons["terminal"]).FontSize(23).TextColor(ui.Hex("#FFFFFF")) })
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "Lite WSL").FontSize(19).Bold()
-				ui.Text(c, "WORKSPACE MANAGER").FontSize(10).TextColor(d.Muted).LetterSpacing(0.6)
-			})
-		})
-		ui.Text(c, a.t("nav.workspace")).FontSize(12).TextColor(d.Muted).Padding(4, 12, 8)
-		for _, page := range []string{"distros", "install", "backup", "actions"} {
+	w, _ := c.Size()
+	rail := w < 1000
+	navWidth := sidebarWidthFor(w)
+	ui.Column(c).Width(navWidth).Shrink(0).FillHeight().Padding(8, 8).Gap(3).Background(d.Sidebar).BorderWidth(0, 1, 0, 0).BorderColor(d.Border).Children(func() {
+
+		if !rail {
+			ui.Text(c, a.t("nav.workspace")).FontSize(12).TextColor(d.Muted).Padding(6, 8, 7)
+		}
+		for _, page := range []string{"distros", "install", "backup", "actions", "activity"} {
 			a.navItem(c, page)
 		}
 		ui.Spacer(c)
 		separator(c)
-		ui.Text(c, a.t("nav.preferences")).FontSize(12).TextColor(d.Muted).Padding(14, 12, 4)
 		a.navItem(c, "settings")
-		ui.Row(c).Gap(8).Padding(18, 12, 4).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(d.Success)
-			ui.Text(c, "Lite WSL · 0.1").FontSize(12).TextColor(d.Muted)
-		})
+
 	})
 }
-
 func (a *App) navItem(c *ui.Context, page string) {
 	d := design(c)
-	e := ui.ButtonBase(c.Key("nav-"+page)).Label(a.t("nav."+page)).Height(44).Gap(12).Padding(0, 12).Radius(9).TextColor(d.Muted)
+	w, _ := c.Size()
+	icon := page
+	if page == "activity" {
+		icon = "load"
+	}
+	e := ui.ButtonBase(c.Key("nav-"+page)).Label(a.t("nav."+page)).Tooltip(a.t("nav."+page)).Height(36).Justify(ui.Start).Gap(9).Padding(0, 9).Radius(5).TextColor(d.Muted)
 	if a.Page == page {
-		e.Background(d.AccentSoft).TextColor(d.Accent).AccessSelected(true)
+		e.Background(d.AccentSoft).TextColor(d.Text).AccessSelected(true)
 	} else if e.Hovered() {
 		e.Background(d.Hover).TextColor(d.Text)
 	}
-	if e.Pressed() {
-		e.Background(d.Pressed)
-	}
 	e.Children(func() {
-		ui.Icon(c, icons[page]).FontSize(20)
-		ui.Text(c, a.t("nav."+page)).FontSize(bodySize)
-		ui.Spacer(c)
-		if a.Page == page {
-			ui.Box(c).Size(4, 16).Radius(2).Background(d.Accent)
+		ui.Icon(c, icons[icon]).FontSize(17)
+		if w >= 1000 {
+			ui.Text(c, a.t("nav."+page)).FontSize(13)
 		}
-	}).
-		OnClick(func() { a.Page = page; a.MoreDistro = ""; a.invalidate() })
+	}).OnClick(func() { a.Page = page; a.MoreDistro = ""; a.invalidate() })
 }
-
 func (a *App) viewHeader(c *ui.Context) {
 	d := design(c)
-	width, _ := c.Size()
-	ui.Row(c).Padding(26, pagePadding, 22).Gap(18).Background(d.Sidebar).BorderWidth(0, 0, 1, 0).BorderColor(d.Border).Children(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
-			ui.Text(c, a.t("page."+a.Page)).FontSize(titleSize).Bold()
-			if width >= 1000 {
-				ui.Text(c, a.t("desc."+a.Page)).TextColor(d.Muted).FontSize(bodySize)
-			}
-		})
+	ui.Row(c).Height(56).Padding(0, 20).Gap(10).Background(d.Surface).BorderWidth(0, 0, 1, 0).BorderColor(d.Border).Children(func() {
+		ui.Text(c, a.t("page."+a.Page)).FontSize(titleSize).Bold()
+		ui.Spacer(c)
 		if a.Page == "distros" {
 			iconButton(c, a.t("common.refresh"), "refresh").OnClick(func() { a.Refresh(); a.invalidate() })
-			actionButton(c, a.t("header.import"), "backup", secondary).OnClick(func() { a.Page = "backup"; a.BackupTab = 0; a.invalidate() })
-			actionButton(c, a.t("header.install"), "plus", primary).OnClick(func() { a.Page = "install"; a.invalidate() })
+			actionButton(c, a.t("backup.importTab"), "backup", secondary).Label(a.t("header.import")).OnClick(func() { a.Page = "backup"; a.BackupTab = 0 })
+			actionButton(c, a.t("header.install"), "plus", primary).OnClick(func() { a.Page = "install" })
 		} else if a.Page == "install" {
-			actionButton(c, a.t("install.online"), "refresh", primary).OnClick(func() { a.RefreshOnline(); a.invalidate() })
+			actionButton(c, a.t("install.online"), "refresh", secondary).OnClick(func() { a.RefreshOnline(); a.invalidate() })
 		}
 	})
 }
@@ -143,6 +133,12 @@ func (a *App) viewConfirm(c *ui.Context) {
 			ui.Text(c, a.t("confirm.restart.body", cf.Distro.Name))
 		case "readconf":
 			ui.Text(c, a.t("settings.confirmStartRead", cf.Distro.Name))
+		case "manage":
+			ui.Text(c, a.t("manage.confirm", cf.Distro.Name, cf.Input, cf.Text))
+		case "clearglobal":
+			ui.Text(c, a.t("conf.clearGlobal"))
+		case "clearconf":
+			ui.Text(c, a.t("conf.clearConfirm"))
 		case "writeconf":
 			ui.Text(c, a.t("settings.confirmStartWrite", cf.Distro.Name))
 		case "action":
@@ -168,9 +164,9 @@ func (a *App) viewConfirm(c *ui.Context) {
 			}
 			confirm := actionButton(c, label, "", primary)
 			if cf.Kind == "unregister" || cf.Kind == "shutdown" || cf.Kind == "stop" || cf.Kind == "restart" {
-				color := ui.Hex("#B83D50")
+				color := d.Danger
 				if confirm.Hovered() {
-					color = ui.Hex("#9F2F42")
+					color = d.AccentPressed
 				}
 				confirm.Background(color).Border(1, color)
 			}
@@ -188,69 +184,64 @@ func (a *App) viewTasks(c *ui.Context) {
 	}
 	d := design(c)
 	list := a.Tasks.Snapshot()
-	active, failed, running := 0, 0, 0
-	for _, v := range list {
-		if v.State == tasks.Running || v.State == tasks.Pending {
+	active, failed := 0, 0
+	for _, t := range list {
+		if t.State == tasks.Running || t.State == tasks.Pending {
 			active++
 		}
-		if v.State == tasks.Failed {
+		if t.State == tasks.Failed {
 			failed++
 		}
 	}
-	for _, v := range a.Distros {
-		if v.State == wsl.Running {
-			running++
+	ui.Row(c).Height(34).Padding(0, 16).Gap(8).Background(d.Sidebar).BorderWidth(1, 0, 0, 0).BorderColor(d.Border).Children(func() {
+		text := a.t("status.ready")
+		if a.Loading {
+			text = a.t("status.loading")
 		}
-	}
-	ui.Column(c).Background(d.Sidebar).BorderWidth(1, 0, 0, 0).BorderColor(d.Border).Children(func() {
-		if len(list) > 0 && (active > 0 || failed > 0 || a.TasksExpanded) {
-			ui.Column(c).Padding(16, pagePadding).Gap(9).MaxHeight(230).Children(func() {
-				ui.Row(c).Children(func() {
-					ui.Text(c, a.t("task.summary", len(list), active, failed)).Bold()
-					ui.Spacer(c)
-					actionButton(c, a.t("task.clear"), "check", ghost).OnClick(func() { a.Tasks.ClearFinished(); a.invalidate() })
-				})
-				ui.Scroll(c).MaxHeight(130).Children(func() {
-					ui.Column(c).Gap(10).Children(func() {
-						start := max(0, len(list)-4)
-						for _, v := range list[start:] {
-							ui.Column(c.Key(v.ID)).Gap(5).Children(func() {
-								ui.Row(c).Gap(10).Children(func() {
-									ui.Icon(c, icons["load"]).FontSize(17).TextColor(d.Accent)
-									ui.Text(c, v.Title).Grow(1)
-									ui.Text(c, a.stateText(v.State)).TextColor(d.Muted)
-									if (v.State == tasks.Running || v.State == tasks.Pending) && v.Cancel != nil {
-										iconButton(c, a.t("task.cancel")+" "+v.Title, "close").OnClick(func() { a.Confirm = &Confirm{Kind: "taskcancel", Input: v.ID}; a.invalidate() })
-									}
-								})
-								if v.Err != "" {
-									ui.Text(c, v.Err).FontSize(captionSize).TextColor(d.Danger)
-								} else {
-									ui.Text(c, v.Stage).FontSize(captionSize).TextColor(d.Muted)
-								}
-							})
-						}
-					})
-				})
-				if active > 0 {
-					ui.Text(c, a.t("task.cancelHint")).FontSize(captionSize).TextColor(d.Muted)
-				}
-			})
+		if a.Demo {
+			text = a.t("status.demo")
 		}
-		ui.Row(c).Height(42).Padding(0, pagePadding).Gap(9).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(d.Success)
-			label := a.t("status.ready")
-			if a.Demo {
-				label = a.t("status.demo")
+		if a.ListErr != "" {
+			text = a.t("status.wslMissing")
+		}
+		ui.Text(c, text).FontSize(12).TextColor(d.Muted)
+		if len(list) > 0 {
+			last := list[len(list)-1]
+			value := last.Title + " · " + a.stateText(last.State)
+			if last.Err != "" {
+				value += " · " + last.Err
 			}
-			ui.Text(c, label).FontSize(12).TextColor(d.Muted)
-			ui.Text(c, "/  "+a.t("status.count", len(a.Distros), running)).FontSize(12).TextColor(d.Muted)
+			ui.Text(c, value).FontSize(12).TextColor(d.Muted).Grow(1).SingleLine().Tooltip(value)
+			if active > 0 {
+				iconButton(c, a.t("task.cancel")+" "+last.Title, "close").OnClick(func() { a.Confirm = &Confirm{Kind: "taskcancel", Input: last.ID} })
+			}
+		} else {
 			ui.Spacer(c)
-			if len(list) > 0 {
-				actionButton(c, a.t("status.tasks")+fmt.Sprintf(" (%d)", len(list)), "load", ghost).Height(30).OnClick(func() { a.TasksExpanded = !a.TasksExpanded })
+		}
+		actionButton(c, a.t("status.tasks")+fmt.Sprintf("  %d / %d", active, failed), "load", ghost).Height(28).OnClick(func() { a.Page = "activity" })
+	})
+}
+func (a *App) viewActivity(c *ui.Context) {
+	d := design(c)
+	list := a.Tasks.Snapshot()
+	sectionHeading(c, a.t("nav.activity"), a.t("task.cancelHint"), "load")
+	actionButton(c, a.t("task.clear"), "check", secondary).OnClick(func() { a.Tasks.ClearFinished() })
+	if len(list) == 0 {
+		ui.Text(c, a.t("task.none")).TextColor(d.Muted)
+	}
+	for i := len(list) - 1; i >= 0; i-- {
+		t := list[i]
+		panel(c).Children(func() {
+			ui.Text(c, t.Title).Bold()
+			ui.Text(c, a.stateText(t.State)+" · "+t.Stage)
+			if t.Err != "" {
+				notice(c, t.Err, true)
+			}
+			if t.Cancel != nil {
+				actionButton(c, a.t("task.cancel")+" "+t.Title, "close", secondary).OnClick(func() { a.Confirm = &Confirm{Kind: "taskcancel", Input: t.ID} })
 			}
 		})
-	})
+	}
 }
 
 func (a *App) stateText(s tasks.State) string {
@@ -281,6 +272,9 @@ func (a *App) filteredDistros() []int {
 	q := strings.ToLower(strings.TrimSpace(a.Query))
 	var out []int
 	for i, d := range a.Distros {
+		if a.VersionFilter > 0 && d.Version != a.VersionFilter {
+			continue
+		}
 		if a.FilterIdx == 1 && d.State != wsl.Running {
 			continue
 		}

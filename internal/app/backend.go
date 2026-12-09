@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 
 	"lite-wsl/internal/actions"
 	"lite-wsl/internal/config"
@@ -48,14 +49,7 @@ func (r Real) Resources(ctx context.Context, d wsl.Distro) (wsl.Resources, error
 	return r.Client.Resources(ctx, d)
 }
 func (r Real) ReadDistroConfig(ctx context.Context, d wsl.Distro) (string, error) {
-	doc, exists, e := config.ReadDistroConfig(ctx, r.Client, d)
-	if e != nil {
-		return "", e
-	}
-	if !exists {
-		return "", nil
-	}
-	return string(doc.Bytes()), nil
+	return config.ReadDistroText(ctx, r.Client, d)
 }
 func (r Real) WriteDistroConfig(ctx context.Context, d wsl.Distro, text string) (string, error) {
 	doc, e := config.Parse([]byte(text))
@@ -65,5 +59,40 @@ func (r Real) WriteDistroConfig(ctx context.Context, d wsl.Distro, text string) 
 	return config.WriteDistroConfig(ctx, r.Client, d, doc)
 }
 func (r Real) RunAction(ctx context.Context, a actions.Action, d wsl.Distro) (string, error) {
-	return actions.Run(ctx, r.Client, a, d)
+	ds, e := r.Client.List(ctx)
+	if e != nil {
+		return "", e
+	}
+	for _, actual := range ds {
+		if actual.Name == d.Name && (d.ID == "" || actual.ID == d.ID) {
+			return actions.Run(ctx, r.Client, a, actual)
+		}
+	}
+	return "", fmt.Errorf("目标发行版身份已变化")
+}
+
+func (r Real) WriteDistroConfigChecked(ctx context.Context, d wsl.Distro, text, original string) (string, error) {
+	return config.WriteDistroChecked(ctx, r.Client, d, text, original)
+}
+
+type AdvancedBackend interface {
+	Capabilities(context.Context) (wsl.Capabilities, error)
+	Details(context.Context, wsl.Distro) (wsl.DetailInfo, error)
+	SystemInfo(context.Context, wsl.Distro) (string, error)
+	Manage(context.Context, wsl.Distro, string, string) error
+}
+
+func (r Real) Capabilities(ctx context.Context) (wsl.Capabilities, error) { return r.Client.Probe(ctx) }
+func (r Real) Details(ctx context.Context, d wsl.Distro) (wsl.DetailInfo, error) {
+	return r.Client.Details(ctx, d)
+}
+func (r Real) SystemInfo(ctx context.Context, d wsl.Distro) (string, error) {
+	return r.Client.SystemInfo(ctx, d)
+}
+func (r Real) Manage(ctx context.Context, d wsl.Distro, op, value string) error {
+	return r.Client.Manage(ctx, d, op, value)
+}
+
+func (r Real) BatchResources(ctx context.Context, ds []wsl.Distro) (map[string]wsl.Resources, string) {
+	return r.Client.BatchResources(ctx, ds)
 }

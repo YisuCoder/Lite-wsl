@@ -67,7 +67,7 @@ func (c *Client) Export(ctx context.Context, d Distro, path string) error {
 	}
 	f.Close()
 	_, e = c.call(ctx, true, nil, "--export", d.Name, path)
-	if e != nil {
+	if e != nil && ctx.Err() == nil {
 		_ = os.Remove(path)
 	}
 	return e
@@ -77,9 +77,16 @@ func (c *Client) Clone(ctx context.Context, d Distro, name, dir string) error {
 	if e != nil {
 		return e
 	}
-	defer os.RemoveAll(tmp)
+	defer func() {
+		if ctx.Err() == nil {
+			_ = os.RemoveAll(tmp)
+		}
+	}()
 	archive := filepath.Join(tmp, "rootfs.tar")
 	if e = c.Export(ctx, d, archive); e != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("客户端取消，临时归档保留在 %s，请确认 WSL 作业结束后清理: %w", tmp, e)
+		}
 		return e
 	}
 	return c.Import(ctx, name, dir, archive)

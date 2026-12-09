@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -18,18 +20,38 @@ import (
 	"lite-wsl/internal/platform"
 	"lite-wsl/internal/settings"
 	"lite-wsl/internal/tasks"
+	"lite-wsl/internal/theme"
 	"lite-wsl/internal/wsl"
 )
 
 func main() {
 	demo := flag.Bool("demo", false, "使用模拟数据预览界面，不访问真实 WSL")
+	dataOverride := flag.String("data-dir", "", "指定独立应用数据目录")
 	flag.Parse()
-
-	dataDir, e := mygo.App.Path(mygo.PathUserData)
-	if e != nil {
-		base, _ := os.UserConfigDir()
-		dataDir = filepath.Join(base, "Lite WSL")
+	processStarted := time.Now()
+	if runtime.GOOS != "windows" && !*demo {
+		log.Fatal("正式运行仅支持 Windows；Linux/WSL 请显式使用 --demo")
 	}
+
+	mygo.App.SetName("Lite WSL")
+	dataDir := *dataOverride
+	if dataDir == "" {
+		if *demo {
+			var e error
+			dataDir, e = os.MkdirTemp("", "lite-wsl-demo-")
+			if e != nil {
+				log.Fatal(e)
+			}
+			defer os.RemoveAll(dataDir)
+		} else {
+			base, e := os.UserConfigDir()
+			if e != nil {
+				log.Fatal(e)
+			}
+			dataDir = filepath.Join(base, "Lite WSL")
+		}
+	}
+
 	if e := os.MkdirAll(dataDir, 0700); e != nil {
 		log.Fatal(e)
 	}
@@ -48,31 +70,57 @@ func main() {
 	a.Demo = *demo
 	home, _ := os.UserHomeDir()
 	a.WSLConfigPath = config.WSLConfigPath(home)
+	if *demo {
+		a.WSLConfigPath = filepath.Join(dataDir, ".wslconfig")
+	}
 	a.LoadWSLConfig()
 	if loadErr != nil {
 		a.Toast = loadErr.Error()
 	}
 	a.ThemeApply = func(name string) {
-		switch name {
-		case "light":
-			mygo.Theme.SetSource(mygo.ThemeLight)
-		case "dark":
-			mygo.Theme.SetSource(mygo.ThemeDark)
-		default:
+		if name == "system" {
 			mygo.Theme.SetSource(mygo.ThemeSystem)
+			return
 		}
+		mygo.Theme.SetSource(themeSource(name))
 	}
+	a.SystemDark = mygo.Theme.IsDark
 	a.ApplyTheme()
 
+	appContext, cancelApp := context.WithCancel(context.Background())
+	defer cancelApp()
+	a.Context = appContext
+	refreshRequests := make(chan struct{}, 1)
 	var poller *app.Poller
 	mygo.App.SetName("Lite WSL")
 	mygo.App.WhenReady(func() {
-		win := mygo.NewWindow(mygo.WindowOptions{Title: "Lite WSL", Width: 1200, Height: 840, Content: ui.View(a.View)})
-		a.Dispatch = func(f func()) { win.Update(f) }
-		a.Invalidate = win.Invalidate
+		var alive atomic.Bool
+		alive.Store(true)
+		win := mygo.NewWindow(mainWindowOptions(a))
+		a.Dispatch = func(f func()) {
+			if !alive.Load() {
+				return
+			}
+			win.Update(func() {
+				if alive.Load() {
+					f()
+				}
+			})
+		}
+		a.Invalidate = func() {
+			if alive.Load() {
+				win.Invalidate()
+			}
+		}
 
 		var tray *mygo.Tray
-		showWindow := func() { win.Show(); win.Focus() }
+		showWindow := func() {
+			win.Show()
+			win.Focus()
+			if poller != nil {
+				poller.Configure(time.Duration(a.Settings.PollSeconds)*time.Second, true)
+			}
+		}
 		a.OnQuitPrompt = showWindow
 		setupTray := func() {
 			tr, err := a.SetupTray(showWindow, func() {
@@ -95,6 +143,9 @@ func main() {
 			if shouldHideOnClose(a.Settings.CloseToTray, tray != nil, quitting.Load()) {
 				e.PreventDefault()
 				win.Hide()
+				if poller != nil {
+					poller.Configure(time.Duration(a.Settings.PollSeconds)*time.Second, false)
+				}
 			}
 		})
 		a.OnQuitConfirmed = func() { quitting.Store(true); mygo.App.Quit() }
@@ -116,7 +167,16 @@ func main() {
 			win.Invalidate()
 		})
 		mygo.App.OnQuitCanceled(func() { quitting.Store(false); a.Confirm = nil; win.Invalidate() })
+		win.OnClosed(func() {
+			alive.Store(false)
+			cancelApp()
+			if poller != nil {
+				poller.Stop()
+			}
+		})
 		mygo.App.OnQuit(func() {
+			alive.Store(false)
+			cancelApp()
 			if poller != nil {
 				poller.Stop()
 			}
@@ -125,18 +185,113 @@ func main() {
 			}
 		})
 
-		a.Refresh()
-		every := time.Duration(a.Settings.PollSeconds) * time.Second
-		poller = app.NewPoller(every, func(ctx context.Context) (map[string]wsl.Resources, string) {
-			ds, e := backend.List(ctx)
-			if e != nil {
-				return nil, e.Error()
+		var pending app.Snapshot
+		var snapshotErr error
+		poller = app.NewPoller(time.Duration(a.Settings.PollSeconds)*time.Second, func(ctx context.Context) (map[string]wsl.Resources, string) {
+			ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+			defer cancel()
+			pending, snapshotErr = app.FetchSnapshot(ctx, backend)
+			return pending.Resources, pending.Note
+		}, func(_ map[string]wsl.Resources, _ string) {
+			snap, fetchErr := pending, snapshotErr
+			if !alive.Load() {
+				return
 			}
-			return app.FetchResources(ctx, backend, ds)
-		}, func(res map[string]wsl.Resources, note string) {
-			win.Update(func() { a.ApplyResources(res, note) })
+			mygo.RunOnMain(func() {
+				if !alive.Load() || !poller.Active() {
+					return
+				}
+				changed := false
+				if fetchErr != nil {
+					a.Loading = false
+					if a.ListErr != fetchErr.Error() {
+						a.ListErr = fetchErr.Error()
+						changed = true
+					}
+				} else {
+					changed = a.ApplySnapshot(snap)
+				}
+				if changed {
+					win.Invalidate()
+				}
+			})
 		})
-		poller.Start(context.Background())
+		win.OnShow(func() {
+			if poller != nil {
+				poller.Configure(time.Duration(a.Settings.PollSeconds)*time.Second, true)
+			}
+		})
+		win.OnHide(func() {
+			if poller != nil {
+				poller.Configure(time.Duration(a.Settings.PollSeconds)*time.Second, false)
+			}
+		})
+		win.OnFocus(func() {
+			if poller != nil {
+				poller.Configure(time.Duration(a.Settings.PollSeconds)*time.Second, true)
+			}
+		})
+		win.OnBlur(func() {
+			if poller != nil {
+				poller.Configure(time.Duration(a.Settings.PollSeconds)*time.Second, false)
+			}
+		})
+		a.ChoosePath = func(kind string, apply func(string, error)) {
+			go func() {
+				path := ""
+				var err error
+				if kind == "save-tar" || kind == "save-json" {
+					ext := "tar"
+					if kind == "save-json" {
+						ext = "json"
+					}
+					path, err = mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: win, DefaultPath: "backup." + ext, Filters: []mygo.FileFilter{{Name: ext, Extensions: []string{ext}}}})
+				} else {
+					paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: win, Directory: kind == "new-directory" || kind == "directory"})
+					err = e
+					if len(paths) > 0 {
+						path = paths[0]
+					}
+				}
+				if !alive.Load() {
+					return
+				}
+				win.Update(func() {
+					if alive.Load() {
+						apply(path, err)
+					}
+				})
+			}()
+		}
+		a.RuntimeApply = func(s settings.Settings) {
+			client.ConfigureLaunchers(s.TerminalCommand, s.IDEPath)
+			poller.Configure(time.Duration(s.PollSeconds)*time.Second, win.IsVisible())
+		}
+		a.RuntimeApply(a.Settings)
+		// 完成回调只通知轮询器，不从任务 goroutine 读取界面状态。
+		a.RequestRefresh = func() {
+			select {
+			case refreshRequests <- struct{}{}:
+			default:
+			}
+		}
+		go func() {
+			for {
+				select {
+				case <-appContext.Done():
+					return
+				case <-refreshRequests:
+					poller.Refresh()
+				}
+			}
+		}()
+		a.Loading = true
+		if os.Getenv("LITE_WSL_STARTUP_LOG") != "" {
+			_ = os.WriteFile(os.Getenv("LITE_WSL_STARTUP_LOG"), []byte(fmt.Sprintf("main_start=%s window_ready=%s elapsed_ms=%.1f endpoint=window_content_created\n", processStarted.Format(time.RFC3339Nano), time.Now().Format(time.RFC3339Nano), float64(time.Since(processStarted).Microseconds())/1000)), 0600)
+		}
+		a.DistroList.Selected = &a.ListIndex
+		poller.Start(appContext)
+
 	})
 	if e := mygo.App.Run(); e != nil {
 		log.Fatal(e)
@@ -146,4 +301,21 @@ func main() {
 // shouldHideOnClose 只拦截普通关窗；主动退出和系统会话结束时必须放行。
 func shouldHideOnClose(closeToTray, trayAvailable, quitting bool) bool {
 	return closeToTray && trayAvailable && !quitting
+}
+
+// themeSource 在任何 App 就绪检查之前就能决定原生外观来源。
+// 固定主题按自身深浅选择，system 交给 MyGo 跟随系统。
+func themeSource(name string) mygo.ThemeSource {
+	if name == "system" {
+		return mygo.ThemeSystem
+	}
+	if theme.IsDark(name, false) {
+		return mygo.ThemeDark
+	}
+	return mygo.ThemeLight
+}
+
+// mainWindowOptions 保留系统窗口边缘、阴影和原生窗口按钮，仅由 View 绘制标题栏内容。
+func mainWindowOptions(a *app.App) mygo.WindowOptions {
+	return mygo.WindowOptions{Title: "Lite WSL", TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 36, Width: 1200, Height: 840, Content: ui.View(a.View)}
 }

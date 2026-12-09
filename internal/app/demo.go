@@ -104,3 +104,33 @@ func (d *Demo) WriteDistroConfig(ctx context.Context, x wsl.Distro, text string)
 func (d *Demo) RunAction(ctx context.Context, a actions.Action, x wsl.Distro) (string, error) {
 	return "演示模式：未执行 " + a.Command, nil
 }
+
+func (d *Demo) Capabilities(context.Context) (wsl.Capabilities, error) {
+	return wsl.Capabilities{DistributionID: true, Move: true, Resize: true, DefaultUser: true, Convert: true}, nil
+}
+func (d *Demo) Details(ctx context.Context, x wsl.Distro) (wsl.DetailInfo, error) {
+	return wsl.DetailInfo{ID: x.ID, Path: x.Path, WSLVersion: "演示模式 · 未查询真实系统"}, nil
+}
+func (d *Demo) SystemInfo(context.Context, wsl.Distro) (string, error) {
+	return "演示模式 · Linux 系统信息", nil
+}
+func (d *Demo) Manage(ctx context.Context, x wsl.Distro, op, value string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for i := range d.ds {
+		if d.ds[i].Name == x.Name {
+			switch op {
+			case "move":
+				d.ds[i].Path = value
+			case "version":
+				if value == "1" {
+					d.ds[i].Version = 1
+				} else {
+					d.ds[i].Version = 2
+				}
+			}
+			return nil
+		}
+	}
+	return errors.New("演示目标不存在")
+}

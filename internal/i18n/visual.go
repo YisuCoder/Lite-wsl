@@ -30,6 +30,7 @@ func init() {
 		"detail.configHint": {"读取配置后再编辑。保存前会备份，重启发行版后生效。", "Read before editing. Saving creates a backup; a restart applies the changes."},
 		"settings.general":  {"常规与外观", "General & appearance"}, "settings.global": {"WSL 全局配置", "WSL configuration"},
 		"settings.appearance": {"外观与语言", "Appearance & language"}, "settings.appearanceHint": {"选择舒适的配色，界面立即更新。", "Choose a comfortable palette. Changes appear immediately."},
+		"theme.classic": {"经典主题", "Classic themes"}, "theme.classicHint": {"固定外观，不随系统切换。", "Fixed appearance; does not follow the system."},
 		"settings.behavior": {"运行偏好", "Workspace preferences"}, "settings.behaviorHint": {"管理窗口行为和资源刷新频率。", "Manage window behavior and resource refresh frequency."},
 		"settings.launchers": {"外部工具", "External tools"}, "settings.launchersHint": {"为终端和编辑器选择熟悉的启动方式。", "Choose how you open terminals and editors."},
 		"settings.terminalLabel": {"终端启动方式", "Terminal launcher"}, "settings.terminalHint": {"auto 自动选择；也可填写 wt、cmd 或自定义命令。", "Use auto, wt, cmd or a custom command."},
