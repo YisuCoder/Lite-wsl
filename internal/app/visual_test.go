@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"lite-wsl/internal/config"
 	"lite-wsl/internal/tasks"
 	"lite-wsl/internal/theme"
 	"lite-wsl/internal/wsl"
@@ -51,6 +52,7 @@ func TestExportPreviews(t *testing.T) {
 		{"distros-dracula", "distros", "dracula", 1440, 1000},
 		{"distros-light", "distros", "light", 1440, 1000},
 		{"settings-one-dark-pro", "settings", "one-dark-pro", 1440, 1180},
+		{"settings-global", "settings", "one-dark-pro", 1440, 1180},
 		{"settings-light", "settings", "light", 1440, 1180},
 		{"distros-narrow", "distros", "one-dark-pro", 1000, 900},
 		{"backup-light", "backup", "light", 1440, 1000},
@@ -65,6 +67,15 @@ func TestExportPreviews(t *testing.T) {
 			if scene.page == "distros" && scene.name != "confirm-dark" {
 				a.Select("Ubuntu")
 				a.DetailOpen = true
+			}
+			if scene.name == "settings-global" {
+				doc, e := config.Parse([]byte("[wsl2]\nmemory=8GB\nprocessors=4\nswap=2GB\nnetworkingMode=nat\n"))
+				if e != nil {
+					t.Fatal(e)
+				}
+				a.WSLConfig = doc
+				a.WSLConfigText = string(doc.Bytes())
+				a.SettingsTab = 1
 			}
 			if scene.name == "install-dark" {
 				a.Online = []wsl.Online{{Name: "Ubuntu-24.04", Description: "Ubuntu 24.04 LTS"}, {Name: "Debian", Description: "Debian GNU/Linux"}}

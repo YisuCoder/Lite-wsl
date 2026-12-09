@@ -300,7 +300,7 @@ func (a *App) viewDetailPanel(c *ui.Context, x wsl.Distro, narrow bool) {
 		if a.DetailTab == 1 {
 			ui.Row(c).Padding(10, 16).Background(d.Panel).BorderWidth(1, 0, 0, 0).BorderColor(d.BorderSubtle).Justify(ui.End).Children(func() {
 				actionButton(c, a.t("settings.saveConf"), "check", primary).Height(largeControl).
-					Disabled(!a.ConfLoaded || a.ConfBusy || a.ConfIdentity != identity(x)).OnClick(func() { a.WriteConf() })
+					Disabled(!a.ConfLoaded || a.ConfBusy || a.ConfIdentity != identity(x) || a.ConfErr != "").OnClick(func() { a.WriteConf() })
 			})
 		}
 	})
@@ -338,6 +338,9 @@ func (a *App) viewDetailOverview(c *ui.Context, x wsl.Distro, narrow bool) {
 	}
 	if info.VHDKnown {
 		rows = append(rows, kv{label: a.t("detail.vhdShort"), value: fmt.Sprintf("%.2f GiB", float64(info.VHDBytes)/(1<<30)), tip: a.t("detail.vhd")})
+	}
+	if info.VHDCapacityKnown {
+		rows = append(rows, kv{label: a.t("detail.vhdCapacity"), value: fmt.Sprintf("%.2f GiB", float64(info.VHDCapacity)/(1<<30)), tip: a.t("detail.vhd")})
 	}
 	if strings.TrimSpace(info.VHDPath) != "" {
 		rows = append(rows, kv{label: a.t("detail.vhdPath"), value: info.VHDPath})

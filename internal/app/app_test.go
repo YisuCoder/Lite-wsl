@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"lite-wsl/internal/actions"
+	"lite-wsl/internal/config"
 	"lite-wsl/internal/settings"
 	"lite-wsl/internal/tasks"
 	"lite-wsl/internal/wsl"
@@ -181,6 +182,47 @@ func TestStatusBarCancelTargetsRunningTask(t *testing.T) {
 	}
 	if _, ok := firstActiveTask(list[1:]); ok {
 		t.Fatal("没有运行中任务时不应返回取消目标")
+	}
+}
+
+func TestConfigFieldDraftOnlyCommitsValidValue(t *testing.T) {
+	text := "[wsl2]\nmemory=8GB\n"
+	var errText string
+	if commitConfigField(&text, &errText, "wsl2", "memory", "16") {
+		t.Fatal("缺少单位的中间态不应写入")
+	}
+	if errText == "" || !strings.Contains(text, "memory=8GB") && !strings.Contains(text, "memory = 8GB") {
+		t.Fatalf("非法输入改动了文档或未报错: %q / %q", text, errText)
+	}
+	if !commitConfigField(&text, &errText, "wsl2", "memory", "16GB") {
+		t.Fatalf("合法值未写入: %q", errText)
+	}
+	if !strings.Contains(text, "memory=16GB") && !strings.Contains(text, "memory = 16GB") || errText != "" {
+		t.Fatalf("合法值写入失败: %q / %q", text, errText)
+	}
+}
+
+func TestNetworkModeDropdownOffersBridged(t *testing.T) {
+	a := previewApp(t)
+	doc, e := config.Parse([]byte("[wsl2]\nnetworkingMode=bridged\n"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	a.WSLConfig = doc
+	a.WSLConfigText = string(doc.Bytes())
+	a.Page = "settings"
+	a.SettingsTab = 1
+	tt := ui.NewTester(a.View, 1280, 1400)
+	if !tt.HasText("bridged") {
+		t.Fatalf("网络模式下拉未显示 bridged: %s", texts(tt))
+	}
+	click(t, tt, "bridged")
+	if !tt.HasText("mirrored") {
+		t.Fatal("网络模式菜单未展开")
+	}
+	click(t, tt, "mirrored")
+	if !strings.Contains(a.WSLConfigText, "networkingMode=mirrored") && !strings.Contains(a.WSLConfigText, "networkingMode = mirrored") {
+		t.Fatalf("选择后未写回: %q", a.WSLConfigText)
 	}
 }
 

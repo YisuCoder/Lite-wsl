@@ -309,6 +309,7 @@ func (a *App) ReadConf() {
 }
 
 func (a *App) doReadConf(d wsl.Distro) {
+	a.clearConfigDrafts()
 	a.ConfGeneration++
 	gen := a.ConfGeneration
 	a.ConfBusy = true
@@ -339,6 +340,9 @@ func (a *App) WriteConf() {
 	d, ok := a.SelectedDistro()
 	if !ok || !a.ConfLoaded || a.ConfBusy || a.ConfIdentity != identity(d) {
 		a.ConfErr = "请先成功读取当前发行版的配置"
+		return
+	}
+	if a.ConfErr != "" {
 		return
 	}
 	if _, e := config.Parse([]byte(a.ConfText)); e != nil {
@@ -423,6 +427,9 @@ func (a *App) SaveSettings() {
 
 func (a *App) SaveWSLConfig() { a.saveWSLConfig(false) }
 func (a *App) saveWSLConfig(allowClear bool) {
+	if a.WSLConfigErr != "" {
+		return
+	}
 	if !allowClear && strings.TrimSpace(a.WSLConfigText) == "" && strings.TrimSpace(a.WSLConfigOriginal) != "" {
 		a.Confirm = &Confirm{Kind: "clearglobal", Input: a.WSLConfigPath, Original: a.WSLConfigOriginal}
 		return
@@ -469,6 +476,7 @@ func (a *App) LoadWSLConfig() {
 		a.WSLConfigErr = "配置路径为空"
 		return
 	}
+	a.clearConfigDrafts()
 	path := a.WSLConfigPath
 	type loaded struct {
 		doc    *config.Document

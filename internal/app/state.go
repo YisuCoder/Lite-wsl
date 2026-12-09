@@ -81,6 +81,8 @@ type App struct {
 	ConfLoaded, ConfBusy                   bool
 	ConfOriginal, ConfIdentity             string
 	ConfGeneration                         uint64
+	ConfigDrafts                           map[string]string
+	ConfigFocus                            map[string]bool
 	RequestRefresh                         func()
 	ConfTarget, ConfText, ConfMsg, ConfErr string
 	DistroConf                             map[string]string

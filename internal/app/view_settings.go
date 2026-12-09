@@ -193,7 +193,7 @@ func (a *App) viewSettings(c *ui.Context) {
 				}
 				ui.Text(c, statusText).Grow(1).MinWidth(0).FontSize(metaSize).TextColor(statusColor).SingleLine().Tooltip(statusText)
 				actionButton(c, a.t("settings.loadWsl"), "refresh", secondary).Height(largeControl).OnClick(func() { a.LoadWSLConfig(); a.invalidate() })
-				actionButton(c, a.t("settings.saveWsl"), "check", primary).Height(largeControl).Disabled(a.WSLConfig == nil).OnClick(func() { a.SaveWSLConfig(); a.invalidate() })
+				actionButton(c, a.t("settings.saveWsl"), "check", primary).Height(largeControl).Disabled(a.WSLConfig == nil || a.WSLConfigErr != "").OnClick(func() { a.SaveWSLConfig(); a.invalidate() })
 				return
 			}
 			ui.Row(c).Grow(1).MinWidth(0).Gap(6).Children(func() {
