@@ -26,6 +26,21 @@ func TestShouldHideOnClose(t *testing.T) {
 	}
 }
 
+func TestThemeSourceIsPureBeforeAppReady(t *testing.T) {
+	if got := themeSource("system"); got != mygo.ThemeSystem {
+		t.Fatalf("system = %v", got)
+	}
+	if got := themeSource("one-dark-pro"); got != mygo.ThemeDark {
+		t.Fatalf("one-dark-pro = %v", got)
+	}
+	if got := themeSource("light"); got != mygo.ThemeLight {
+		t.Fatalf("light = %v", got)
+	}
+	if got := themeSource("nonsense"); got != mygo.ThemeDark {
+		t.Fatalf("非法主题应回退 One Dark Pro: %v", got)
+	}
+}
+
 func TestMainWindowKeepsNativeFrameWithHiddenTitleBar(t *testing.T) {
 	opts := mainWindowOptions(&app.App{})
 	if opts.Title != "Lite WSL" || opts.TitleBarStyle != mygo.TitleBarHidden || opts.TitleBarHeight != 44 {

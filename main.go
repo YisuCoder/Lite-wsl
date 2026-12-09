@@ -82,11 +82,7 @@ func main() {
 			mygo.Theme.SetSource(mygo.ThemeSystem)
 			return
 		}
-		if theme.IsDark(name, mygo.Theme.IsDark()) {
-			mygo.Theme.SetSource(mygo.ThemeDark)
-		} else {
-			mygo.Theme.SetSource(mygo.ThemeLight)
-		}
+		mygo.Theme.SetSource(themeSource(name))
 	}
 	a.SystemDark = mygo.Theme.IsDark
 	a.ApplyTheme()
@@ -305,6 +301,18 @@ func main() {
 // shouldHideOnClose 只拦截普通关窗；主动退出和系统会话结束时必须放行。
 func shouldHideOnClose(closeToTray, trayAvailable, quitting bool) bool {
 	return closeToTray && trayAvailable && !quitting
+}
+
+// themeSource 在任何 App 就绪检查之前就能决定原生外观来源。
+// 固定主题按自身深浅选择，system 交给 MyGo 跟随系统。
+func themeSource(name string) mygo.ThemeSource {
+	if name == "system" {
+		return mygo.ThemeSystem
+	}
+	if theme.IsDark(name, false) {
+		return mygo.ThemeDark
+	}
+	return mygo.ThemeLight
 }
 
 // mainWindowOptions 保留系统窗口边缘、阴影和原生窗口按钮，仅由 View 绘制标题栏内容。
