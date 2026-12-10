@@ -1,0 +1,682 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"reflect"
+	"strconv"
+	"strings"
+	"time"
+
+	"lite-wsl/internal/actions"
+	"lite-wsl/internal/config"
+	"lite-wsl/internal/i18n"
+	"lite-wsl/internal/settings"
+	"lite-wsl/internal/tasks"
+	"lite-wsl/internal/theme"
+	"lite-wsl/internal/wsl"
+)
+
+func New(b Backend, store *settings.Store, acts *actions.Service, tm *tasks.Manager) *App {
+	a := &App{Backend: b, Store: store, Actions: acts, Tasks: tm, Page: "distros", ListIndex: -1, Resources: map[string]wsl.Resources{}, DistroConf: map[string]string{}}
+	a.Settings = settings.Defaults()
+	if store != nil {
+		v, e := store.Load()
+		a.Settings = v
+		if e != nil {
+			a.Toast = e.Error()
+		}
+	}
+	a.applySettingsFields()
+	if tm != nil {
+		tm.OnChange = func() { a.invalidate() }
+		tm.OnComplete = func(tasks.Task) {
+			if a.RequestRefresh != nil {
+				a.RequestRefresh()
+			}
+		}
+	}
+	return a
+}
+
+func (a *App) applySettingsFields() {
+	a.Settings.Theme = theme.Normalize(a.Settings.Theme)
+	a.Lang, a.ThemeSetting = a.Settings.Language, a.Settings.Theme
+	if a.Lang == "en" {
+		a.LangIdx = 1
+	} else {
+		a.LangIdx = 0
+	}
+	a.ThemeIdx = themeIndex(a.ThemeSetting)
+	a.SettingsPoll = strconv.Itoa(a.Settings.PollSeconds)
+}
+
+func (a *App) t(key string, args ...any) string { return i18n.T(a.Lang, key, args...) }
+func (a *App) invalidate() {
+	if a.Invalidate != nil {
+		a.invalidateNow()
+	}
+}
+func (a *App) invalidateNow() { a.Invalidate() }
+
+// async 在真实应用中把工作放到 goroutine，并在主线程应用结果；测试同步执行。
+func async[T any](a *App, work func(context.Context) (T, error), apply func(T, error)) {
+	if a.Dispatch == nil {
+		v, e := work(a.taskContext())
+		apply(v, e)
+		return
+	}
+	go func() {
+		v, e := work(a.taskContext())
+		a.Dispatch(func() { apply(v, e); a.invalidate() })
+	}()
+}
+
+func (a *App) Refresh() {
+	if a.RequestRefresh != nil {
+		a.RequestRefresh()
+		return
+	}
+	async(a, a.Backend.List, func(ds []wsl.Distro, e error) {
+		if e != nil {
+			a.ListErr = e.Error()
+			a.Distros = nil
+			a.Selected = ""
+			return
+		}
+		a.ListErr = ""
+		a.Distros = ds
+		if a.Selected != "" {
+			found := false
+			for _, d := range ds {
+				if d.Name == a.Selected {
+					found = true
+				}
+			}
+			if !found {
+				a.Selected = ""
+			}
+		}
+	})
+}
+
+func (a *App) RefreshOnline() {
+	async(a, a.Backend.Online, func(list []wsl.Online, e error) {
+		if e != nil {
+			a.OnlineErr = e.Error()
+			a.Online = nil
+			return
+		}
+		a.OnlineErr = ""
+		a.Online = list
+	})
+}
+
+func (a *App) Select(name string) {
+	if a.Selected == name {
+		return
+	}
+	a.Selected = name
+	a.ConfTarget = name
+	a.ConfLoaded = false
+	a.ConfBusy = false
+	a.ConfGeneration++
+	a.ConfOriginal = ""
+	a.ConfIdentity = ""
+	a.ConfText = ""
+	a.ConfMsg = ""
+	a.ConfErr = ""
+	a.LoadDetails()
+}
+
+func (a *App) SelectedDistro() (wsl.Distro, bool) {
+	for _, d := range a.Distros {
+		if d.Name == a.Selected {
+			return d, true
+		}
+	}
+	return wsl.Distro{}, false
+}
+
+func (a *App) AskLifecycle(op string, d wsl.Distro) {
+	switch op {
+	case "stop":
+		a.Confirm = &Confirm{Kind: "stop", Distro: d}
+	case "restart":
+		a.Confirm = &Confirm{Kind: "restart", Distro: d}
+	case "shutdown":
+		a.Confirm = &Confirm{Kind: "shutdown"}
+	case "unregister":
+		a.Confirm = &Confirm{Kind: "unregister", Distro: d}
+	default:
+		a.runLifecycle(op, d)
+	}
+}
+
+func (a *App) runLifecycle(op string, d wsl.Distro) {
+	// 注销可能删除整个文件系统，属于长任务：进入任务系统以获得活动记录与退出保护。
+	if op == "unregister" {
+		if _, e := a.Tasks.Submit(a.taskContext(), "unregister:"+identity(d), "unregister", a.t("distro.unregister")+" "+d.Name, func(ctx context.Context, stage func(string)) error {
+			stage("注销发行版")
+			return a.Backend.Lifecycle(ctx, op, d)
+		}); e != nil {
+			a.Toast = e.Error()
+		}
+		a.invalidate()
+		return
+	}
+	async(a, func(ctx context.Context) (bool, error) { return true, a.Backend.Lifecycle(ctx, op, d) }, func(_ bool, e error) {
+		if e != nil {
+			a.Toast = e.Error()
+			return
+		}
+		a.Toast = ""
+		a.Refresh()
+	})
+}
+
+func (a *App) ConfirmRun() {
+	c := a.Confirm
+	if c == nil {
+		return
+	}
+	if c.Kind == "unregister" && strings.TrimSpace(c.Input) != c.Distro.Name {
+		c.Err = a.t("confirm.nameMismatch")
+		return
+	}
+	a.Confirm = nil
+	switch c.Kind {
+	case "stop", "restart":
+		a.runLifecycle(c.Kind, c.Distro)
+	case "shutdown":
+		a.runLifecycle("shutdown", wsl.Distro{})
+	case "unregister":
+		a.runLifecycle("unregister", c.Distro)
+	case "actiondelete":
+		a.DeleteAction(c.Input)
+		if a.EditingActionID == c.Input {
+			a.ActionEditorOpen = false
+			a.EditingActionID = ""
+		}
+	case "readconf":
+		a.doReadConf(c.Distro)
+	case "writeconf", "clearconf":
+		a.writeConfVersion(c.Distro, c.Text, c.Original, c.Identity)
+	case "action":
+		a.runActionConfirmed(c)
+	case "clearglobal":
+		if c.Input == a.WSLConfigPath && c.Original == a.WSLConfigOriginal {
+			a.saveWSLConfig(true)
+		} else {
+			a.WSLConfigErr = "配置目标已变化，请重新读取"
+		}
+	case "manage":
+		a.runManagement(c.Distro, c.Input, c.Text)
+	case "taskcancel":
+		if e := a.Tasks.Cancel(c.Input); e != nil {
+			a.Toast = e.Error()
+		} else {
+			a.Toast = a.t("task.cancelHint")
+		}
+	case "quit":
+		if a.OnQuitConfirmed != nil {
+			a.OnQuitConfirmed()
+		}
+	}
+}
+
+func (a *App) Launch(kind string, d wsl.Distro, cmd string) {
+	async(a, func(ctx context.Context) (bool, error) { return true, a.Backend.Launch(ctx, kind, d, cmd) }, func(_ bool, e error) {
+		if e != nil {
+			a.Toast = e.Error()
+		}
+	})
+}
+
+func (a *App) Install(name string) {
+	if _, e := a.Tasks.Submit(a.taskContext(), "install:"+name, "install", a.t("install.install")+" "+name, func(ctx context.Context, stage func(string)) error {
+		stage("下载并安装")
+		return a.Backend.Install(ctx, name)
+	}); e != nil {
+		a.Toast = e.Error()
+	}
+	a.invalidate()
+}
+
+func (a *App) DoImport() {
+	name, dir, archive := strings.TrimSpace(a.ImportName), strings.TrimSpace(a.ImportDir), strings.TrimSpace(a.ImportArchive)
+	a.BackupMsg, a.BackupErr = "", ""
+	if name == "" || dir == "" || archive == "" {
+		a.BackupErr = a.t("backup.needImport")
+		return
+	}
+	if _, e := a.Tasks.Submit(a.taskContext(), "import:"+name, "import", a.t("backup.import")+" "+name, func(ctx context.Context, stage func(string)) error {
+		stage("校验并导入")
+		return a.Backend.Import(ctx, name, dir, archive)
+	}); e != nil {
+		a.BackupErr = e.Error()
+	}
+	a.invalidate()
+}
+
+func (a *App) DoExport() {
+	d, ok := a.SelectedDistro()
+	if !ok || strings.TrimSpace(a.ExportPath) == "" {
+		a.BackupErr = a.t("backup.needExport")
+		return
+	}
+	path := strings.TrimSpace(a.ExportPath)
+	a.BackupMsg, a.BackupErr = "", ""
+	if _, e := a.Tasks.Submit(a.taskContext(), "export:"+d.Name, "export", a.t("backup.export")+" "+d.Name, func(ctx context.Context, stage func(string)) error {
+		stage("导出到 tar")
+		return a.Backend.Export(ctx, d, path)
+	}); e != nil {
+		a.BackupErr = e.Error()
+	}
+	a.invalidate()
+}
+
+func (a *App) DoClone() {
+	d, ok := a.SelectedDistro()
+	if !ok || strings.TrimSpace(a.CloneName) == "" || strings.TrimSpace(a.CloneDir) == "" {
+		a.BackupErr = a.t("backup.needClone")
+		return
+	}
+	name, dir := strings.TrimSpace(a.CloneName), strings.TrimSpace(a.CloneDir)
+	a.BackupMsg, a.BackupErr = "", ""
+	if _, e := a.Tasks.Submit(a.taskContext(), "clone:"+d.Name, "clone", a.t("backup.clone")+" "+d.Name, func(ctx context.Context, stage func(string)) error {
+		stage("导出临时 tar")
+		return a.Backend.Clone(ctx, d, name, dir)
+	}); e != nil {
+		a.BackupErr = e.Error()
+	}
+	a.invalidate()
+}
+
+func (a *App) ReadConf() {
+	d, ok := a.SelectedDistro()
+	if !ok {
+		a.ConfErr = "请先选择发行版"
+		return
+	}
+	a.ConfErr, a.ConfMsg = "", ""
+	if d.State != wsl.Running {
+		a.Confirm = &Confirm{Kind: "readconf", Distro: d}
+		return
+	}
+	a.doReadConf(d)
+}
+
+func (a *App) doReadConf(d wsl.Distro) {
+	a.clearConfigDrafts()
+	a.ConfGeneration++
+	gen := a.ConfGeneration
+	a.ConfBusy = true
+	a.ConfLoaded = false
+	async(a, func(ctx context.Context) (string, error) { return a.Backend.ReadDistroConfig(ctx, d) }, func(text string, e error) {
+		current, ok := a.SelectedDistro()
+		if gen != a.ConfGeneration || !ok || identity(current) != identity(d) {
+			return
+		}
+		a.ConfBusy = false
+		if e != nil {
+			a.ConfErr = e.Error()
+			return
+		}
+		if _, e = config.Parse([]byte(text)); e != nil {
+			a.ConfErr = e.Error()
+			return
+		}
+		a.ConfTarget = d.Name
+		a.ConfText = text
+		a.ConfOriginal = text
+		a.ConfIdentity = identity(d)
+		a.ConfLoaded = true
+		a.ConfErr = ""
+	})
+}
+func (a *App) WriteConf() {
+	d, ok := a.SelectedDistro()
+	if !ok || !a.ConfLoaded || a.ConfBusy || a.ConfIdentity != identity(d) {
+		a.ConfErr = "请先成功读取当前发行版的配置"
+		return
+	}
+	if a.ConfErr != "" {
+		return
+	}
+	if _, e := config.Parse([]byte(a.ConfText)); e != nil {
+		a.ConfErr = e.Error()
+		return
+	}
+	if strings.TrimSpace(a.ConfText) == "" {
+		a.Confirm = &Confirm{Kind: "clearconf", Distro: d, Text: a.ConfText, Original: a.ConfOriginal, Identity: a.ConfIdentity}
+		return
+	}
+	if d.State != wsl.Running {
+		a.Confirm = &Confirm{Kind: "writeconf", Distro: d, Text: a.ConfText, Original: a.ConfOriginal, Identity: a.ConfIdentity}
+		return
+	}
+	a.doWriteConf(d)
+}
+func (a *App) doWriteConf(d wsl.Distro) {
+	a.writeConfVersion(d, a.ConfText, a.ConfOriginal, a.ConfIdentity)
+}
+func (a *App) writeConfVersion(d wsl.Distro, text, original, id string) {
+	if !a.ConfLoaded || identity(d) != id {
+		a.ConfErr = "配置目标已变化，请重新读取"
+		return
+	}
+	a.ConfBusy = true
+	gen := a.ConfGeneration
+	async(a, func(ctx context.Context) (string, error) {
+		current, e := a.Backend.ReadDistroConfig(ctx, d)
+		if e != nil {
+			return "", e
+		}
+		if current != original {
+			return "", fmt.Errorf("配置已被外部修改，请重新读取后合并")
+		}
+		if checked, ok := a.Backend.(interface {
+			WriteDistroConfigChecked(context.Context, wsl.Distro, string, string) (string, error)
+		}); ok {
+			return checked.WriteDistroConfigChecked(ctx, d, text, original)
+		}
+		return a.Backend.WriteDistroConfig(ctx, d, text)
+	}, func(backup string, e error) {
+		if gen != a.ConfGeneration {
+			return
+		}
+		a.ConfBusy = false
+		if e != nil {
+			a.ConfLoaded = false
+			a.ConfErr = e.Error()
+			return
+		}
+		a.ConfOriginal = text
+		a.ConfMsg = a.t("settings.restartHint") + " " + a.t("settings.backupPath", backup)
+		a.ConfErr = ""
+	})
+}
+
+func (a *App) SaveSettings() {
+	a.Settings.Language = a.Lang
+	n, e := strconv.Atoi(strings.TrimSpace(a.SettingsPoll))
+	if e != nil {
+		a.SettingsErr = a.t("settings.pollInvalid")
+		return
+	}
+	a.Settings.PollSeconds = n
+	if e := a.Settings.Validate(); e != nil {
+		a.SettingsErr = e.Error()
+		return
+	}
+	if a.Store != nil {
+		if e := a.Store.Save(a.Settings); e != nil {
+			a.SettingsErr = e.Error()
+			return
+		}
+	}
+	a.SettingsErr = ""
+	a.SettingsMsg = a.t("settings.saved")
+	a.ApplyTheme()
+	if a.RuntimeApply != nil {
+		a.RuntimeApply(a.Settings)
+	}
+}
+
+func (a *App) SaveWSLConfig() { a.saveWSLConfig(false) }
+func (a *App) saveWSLConfig(allowClear bool) {
+	if a.WSLConfigErr != "" {
+		return
+	}
+	if !allowClear && strings.TrimSpace(a.WSLConfigText) == "" && strings.TrimSpace(a.WSLConfigOriginal) != "" {
+		a.Confirm = &Confirm{Kind: "clearglobal", Input: a.WSLConfigPath, Original: a.WSLConfigOriginal}
+		return
+	}
+	if a.WSLConfig == nil {
+		a.WSLConfigErr = "尚未加载 .wslconfig"
+		return
+	}
+	doc, e := config.Parse([]byte(a.WSLConfigText))
+	if e != nil {
+		a.WSLConfigErr = e.Error()
+		return
+	}
+	path := a.WSLConfigPath
+	if path == "" {
+		a.WSLConfigErr = "配置路径为空"
+		return
+	}
+	text := string(doc.Bytes())
+	original, existed := a.WSLConfigOriginal, a.WSLConfigExists
+	async(a, func(context.Context) (string, error) {
+		return config.SaveFileChecked(path, doc, []byte(original), existed)
+	}, func(backup string, e error) {
+		if e != nil {
+			a.WSLConfigErr = e.Error()
+			return
+		}
+		if a.WSLConfigPath != path {
+			return
+		}
+		a.WSLConfig = doc
+		a.WSLConfigOriginal = text
+		a.WSLConfigExists = true
+		a.WSLConfigErr = ""
+		a.WSLConfigMsg = a.t("settings.restartHint")
+		if backup != "" {
+			a.WSLConfigMsg += " · " + a.t("settings.backupPath", backup)
+		}
+	})
+}
+
+func (a *App) LoadWSLConfig() {
+	if a.WSLConfigPath == "" {
+		a.WSLConfigErr = "配置路径为空"
+		return
+	}
+	a.clearConfigDrafts()
+	path := a.WSLConfigPath
+	type loaded struct {
+		doc    *config.Document
+		exists bool
+	}
+	async(a, func(context.Context) (loaded, error) {
+		doc, exists, e := config.LoadFile(path)
+		return loaded{doc, exists}, e
+	}, func(v loaded, e error) {
+		if a.WSLConfigPath != path {
+			return
+		}
+		if e != nil {
+			a.WSLConfigErr = e.Error()
+			return
+		}
+		a.WSLConfig = v.doc
+		a.WSLConfigText = string(v.doc.Bytes())
+		a.WSLConfigOriginal = a.WSLConfigText
+		a.WSLConfigExists = v.exists
+		a.WSLConfigErr = ""
+		if !v.exists {
+			a.WSLConfigMsg = "文件不存在，保存后创建"
+		} else {
+			a.WSLConfigMsg = ""
+		}
+	})
+}
+
+func (a *App) AddAction() {
+	d := a.ActionDraft
+	d.Distros = splitList([]string{a.ActionDistrosText})
+	d.ID = strings.TrimSpace(d.ID)
+	d.Name = strings.TrimSpace(d.Name)
+	d.Command = strings.TrimSpace(d.Command)
+	if e := d.Validate(); e != nil {
+		a.ActionErr = a.t("actions.invalid", e.Error())
+		return
+	}
+	list := a.Actions.List()
+	if a.EditingActionID != "" {
+		found := false
+		for i, x := range list {
+			if x.ID == a.EditingActionID {
+				list[i] = d
+				found = true
+				break
+			}
+		}
+		if !found {
+			a.ActionErr = "待编辑动作已不存在"
+			return
+		}
+	} else {
+		list = append(list, d)
+	}
+	if e := a.Actions.Save(list); e != nil {
+		a.ActionErr = e.Error()
+		return
+	}
+	a.EditingActionID = ""
+	a.ActionDraft = actions.Action{Scope: "all"}
+	a.ActionErr = ""
+	a.ActionMsg = a.t("settings.saved")
+}
+
+func splitList(in []string) []string {
+	if len(in) == 1 {
+		in = strings.Split(in[0], ",")
+	}
+	var out []string
+	for _, s := range in {
+		s = strings.TrimSpace(s)
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (a *App) DeleteAction(id string) {
+	list := a.Actions.List()
+	out := list[:0]
+	for _, x := range list {
+		if x.ID != id {
+			out = append(out, x)
+		}
+	}
+	if e := a.Actions.Save(out); e != nil {
+		a.ActionErr = e.Error()
+	}
+}
+
+func (a *App) RunAction(a1 actions.Action, d wsl.Distro) {
+	if a1.Confirm {
+		a.Confirm = &Confirm{Kind: "action", Distro: d, Input: a1.ID}
+		return
+	}
+	a.execAction(a1, d)
+}
+
+func (a *App) runActionConfirmed(c *Confirm) {
+	for _, x := range a.Actions.List() {
+		if x.ID == c.Input {
+			a.execAction(x, c.Distro)
+			return
+		}
+	}
+}
+
+func (a *App) execAction(a1 actions.Action, d wsl.Distro) {
+	a.ActionErr, a.ActionMsg = "", ""
+	async(a, func(ctx context.Context) (string, error) { return a.Backend.RunAction(ctx, a1, d) }, func(out string, e error) {
+		if e != nil {
+			a.ActionErr = e.Error()
+			return
+		}
+		if a1.RunInTerminal {
+			a.ActionMsg = a.t("actions.terminalResult")
+		} else if out != "" {
+			a.ActionMsg = out
+		} else {
+			a.ActionMsg = a.t("task.succeeded")
+		}
+	})
+}
+
+func (a *App) SaveActionsExport(path string) {
+	path = strings.TrimSpace(path)
+	if !isAbsPath(path) {
+		a.ActionErr = a.t("backup.badPath")
+		return
+	}
+	if e := a.Actions.ExportTo(path); e != nil {
+		a.ActionErr = e.Error()
+	} else {
+		a.ActionMsg = a.t("settings.saved")
+	}
+}
+
+// isAbsPath 同时接受当前平台绝对路径、Windows 盘符与 UNC，便于跨平台测试和 Windows 输入。
+func isAbsPath(path string) bool {
+	if path == "" {
+		return false
+	}
+	if filepath.IsAbs(path) {
+		return true
+	}
+	if len(path) >= 3 && path[1] == ':' && (path[2] == '\\' || path[2] == '/') {
+		c := path[0]
+		return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z'
+	}
+	return strings.HasPrefix(path, `\\`) || strings.HasPrefix(path, "//")
+}
+
+func (a *App) ImportActions(path string) {
+	if e := a.Actions.Import(strings.TrimSpace(path)); e != nil {
+		a.ActionErr = e.Error()
+	} else {
+		a.ActionMsg = a.t("settings.saved")
+	}
+}
+
+func (a *App) SetLanguage(idx int) {
+	a.LangIdx = idx
+	if idx == 1 {
+		a.Lang = "en"
+	} else {
+		a.Lang = "zh"
+	}
+	a.Settings.Language = a.Lang
+}
+
+// ApplyResources 只更新已运行发行版；无变化时返回 false，避免无谓重绘。
+func (a *App) ApplyResources(res map[string]wsl.Resources, note string) bool {
+	if reflect.DeepEqual(a.Resources, res) && a.ResourceNote == note {
+		return false
+	}
+	a.Resources = res
+	a.RebuildResourceLabels()
+	a.ResourceNote = note
+	return true
+}
+
+func (a *App) resourceText(d wsl.Distro) string {
+	if d.State != wsl.Running {
+		return a.t("distro.resourcesUnavailable")
+	}
+	r, ok := a.Resources[d.Name]
+	if !ok {
+		return a.t("distro.resourcesUnavailable")
+	}
+	return a.t("distro.resources", strings.TrimSpace(fmt.Sprintf("%s | %s", r.Memory, r.Disk)))
+}
+
+var _ = time.Now
+
+func (a *App) taskContext() context.Context {
+	if a.Context != nil {
+		return a.Context
+	}
+	return context.Background()
+}
