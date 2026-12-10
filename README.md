@@ -38,6 +38,14 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags mygo_nowebview \
 
 WSL 中默认写入 `/mnt/d/YiXiMi`；该目录不可用时脚本回退到 `dist/`。
 
+大功能更新后，在 WSL 中执行以下命令生成安装包并安装新版（需要 Windows 已安装 Inno Setup 6）：
+
+```bash
+bash scripts/build-installer.sh
+```
+
+安装包保存在 `D:\YiXiMi\LiteWSL-Setup-<版本号>.exe`，程序安装到 `D:\YiXiMi\lite-wsl.exe`。脚本检测到程序仍在运行时会停止，请先从托盘退出。安装会替换旧版程序、创建桌面和开始菜单快捷方式，并刷新图标缓存；文件哈希核对通过后才删除旧版本安装包。安装日志保存在 `D:\YiXiMi\LiteWSL-Setup.log`。可用 `ISCC` 指定编译器路径，用 `LITE_WSL_INSTALL_DIR` 指定 WSL 格式的安装及安装包输出目录。
+
 若默认代理下载模块失败，可临时使用 `GOPROXY=https://goproxy.cn go mod download`，版本仍由 `go.mod` 固定。
 
 ## 运行
