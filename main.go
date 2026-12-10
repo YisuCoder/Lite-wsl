@@ -97,6 +97,9 @@ func main() {
 		var alive atomic.Bool
 		alive.Store(true)
 		win := mygo.NewWindow(mainWindowOptions(a))
+		if e := win.SetIcon(app.WindowIcon()); e != nil {
+			log.Println("窗口图标不可用:", e)
+		}
 		a.Dispatch = func(f func()) {
 			if !alive.Load() {
 				return

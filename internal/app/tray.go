@@ -9,6 +9,12 @@ import (
 //go:embed tray.png
 var trayIcon []byte
 
+//go:embed icon.png
+var windowIcon []byte
+
+// WindowIcon 返回窗口与任务栏使用的高分辨率图标。
+func WindowIcon() []byte { return windowIcon }
+
 // SetupTray 失败时返回错误，调用方保留窗口内操作路径，不把托盘设为唯一入口。
 func (a *App) SetupTray(show func(), openTerminal func(), refresh func(), quit func()) (*mygo.Tray, error) {
 	tray, e := mygo.NewTray(mygo.TrayOptions{
