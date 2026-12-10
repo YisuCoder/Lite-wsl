@@ -14,13 +14,13 @@ func TestApplicationTitleBarLayout(t *testing.T) {
 		height, side, right float32
 		rail                bool
 	}{
-		{"Windows 标准按钮", 1200, ui.TitleBar{Height: 44, Right: 138}, 44, 172, 138, false},
-		{"Windows rail", 800, ui.TitleBar{Height: 44, Right: 138}, 44, 56, 138, true},
-		{"旧 36px 系统读数取 44px 最小高度", 1200, ui.TitleBar{Height: 36, Right: 138}, 44, 172, 138, false},
-		{"更高标题栏", 1200, ui.TitleBar{Height: 48, Right: 180}, 48, 172, 180, false},
-		{"Linux/headless 零占用", 1200, ui.TitleBar{}, 44, 172, 0, false},
-		{"零占用 rail", 800, ui.TitleBar{}, 44, 56, 0, true},
-		{"负值防御", 800, ui.TitleBar{Height: -1, Right: -10}, 44, 56, 0, true},
+		{"Windows 标准按钮", 1200, ui.TitleBar{Height: 44, Right: 138}, 44, sidebarWidth, 138, false},
+		{"Windows rail", 800, ui.TitleBar{Height: 44, Right: 138}, 44, railWidth, 138, true},
+		{"旧 36px 系统读数取 44px 最小高度", 1200, ui.TitleBar{Height: 36, Right: 138}, 44, sidebarWidth, 138, false},
+		{"更高标题栏", 1200, ui.TitleBar{Height: 48, Right: 180}, 48, sidebarWidth, 180, false},
+		{"Linux/headless 零占用", 1200, ui.TitleBar{}, 44, sidebarWidth, 0, false},
+		{"零占用 rail", 800, ui.TitleBar{}, 44, railWidth, 0, true},
+		{"负值防御", 800, ui.TitleBar{Height: -1, Right: -10}, 44, railWidth, 0, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := applicationTitleBarLayout(tc.width, tc.bar)
@@ -56,31 +56,32 @@ func TestTitleBarBrandAndNativeButtonReservation(t *testing.T) {
 				if count != expected {
 					t.Fatalf("width=%d lang=%s dark=%v 品牌数量=%d", width, lang, dark, count)
 				}
-				// 检查品牌在侧栏宽度和 44px 顶栏内。
+				// 检查品牌在侧栏宽度和 44px 顶栏内，且无任何节点侵入右上角原生按钮安全区。
+				nativeLeft := float32(width) - 138
 				for _, node := range tt.AccessAll() {
 					if node.Name == "Lite WSL" {
 						if node.Bounds.X+node.Bounds.W > sidebarWidth || node.Bounds.Y+node.Bounds.H > titleBarHeight {
 							t.Fatalf("品牌越界: %+v", node.Bounds)
 						}
 					}
+					if node.Role == ui.RoleButton && node.Bounds.Y < titleBarHeight && node.Bounds.X+node.Bounds.W > nativeLeft {
+						t.Fatalf("按钮侵入原生窗口按钮安全区: %s %+v", node.Name, node.Bounds)
+					}
 				}
 				// 拖动区必须位于侧栏右侧、原生按钮预留区左侧、44px 顶栏高度内。
 				drag, ok := tt.AccessByRole(ui.RoleGroup, a.t("titlebar.drag"))
-				if !ok || drag.Bounds.X < sidebarWidthFor(float32(width)) || drag.Bounds.X+drag.Bounds.W > float32(width)-138 || drag.Bounds.Y < 0 || drag.Bounds.Y+drag.Bounds.H > titleBarHeight {
+				if !ok || drag.Bounds.X < sidebarWidthFor(float32(width)) || drag.Bounds.X+drag.Bounds.W > nativeLeft || drag.Bounds.Y < 0 || drag.Bounds.Y+drag.Bounds.H > titleBarHeight {
 					t.Fatalf("拖动区越界或侵占原生按钮区: %+v", drag.Bounds)
 				}
-				// 单层集成顶栏：页面主操作在 44px 顶栏内，且不得进入右侧 138px 原生按钮预留区。
+				// 页面主操作在标题栏下方页头中清晰可达且不越界。
 				for _, key := range []string{"common.refresh", "header.import", "header.install"} {
 					label := a.t(key)
 					node, ok := tt.Access(label)
 					if !ok {
-						t.Fatalf("顶栏缺少控件 %s", label)
+						t.Fatalf("页面缺少主操作控件 %s", label)
 					}
-					if node.Bounds.Y < 0 || node.Bounds.Y+node.Bounds.H > titleBarHeight {
-						t.Fatalf("顶栏控件不在单层 44px 顶栏内：%s %+v", label, node.Bounds)
-					}
-					if node.Bounds.X+node.Bounds.W > float32(width)-138 {
-						t.Fatalf("顶栏控件侵占原生按钮预留区：%s %+v", label, node.Bounds)
+					if node.Bounds.Y < titleBarHeight || node.Bounds.X < sidebarWidthFor(float32(width)) || node.Bounds.X+node.Bounds.W > float32(width) {
+						t.Fatalf("页头操作位置异常：%s %+v", label, node.Bounds)
 					}
 				}
 			}

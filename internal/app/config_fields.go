@@ -95,10 +95,10 @@ func (a *App) configNetworkMode(c *ui.Context) {
 	if value == "" {
 		value = "nat"
 	}
-	ui.Column(c).Gap(5).Children(func() {
-		ui.Text(c, a.t("conf.network")).FontSize(metaSize).TextColor(d.Muted)
-		btn := ui.ButtonBase(c).Label(value).Height(largeControl).Padding(6, 10).Gap(6).Radius(controlRadius).
-			Background(d.Canvas).Border(1, d.Border).FontSize(bodySize).TextColor(d.Text)
+	ui.Column(c).Gap(6).Children(func() {
+		ui.Text(c, a.t("conf.network")).FontSize(metaSize).FontWeight(500).TextColor(d.Text)
+		btn := ui.ButtonBase(c).Label(value).Height(controlHeight).Padding(0, 12).Gap(8).Radius(controlRadius).
+			Background(d.ControlBg).Border(1, d.Border).FontSize(bodySize).TextColor(d.Text)
 		if btn.Hovered() {
 			btn.Background(d.HoverSurface).Border(1, d.BorderStrong)
 		}
@@ -122,20 +122,24 @@ func (a *App) configNetworkMode(c *ui.Context) {
 }
 
 func (a *App) viewStructuredDistro(c *ui.Context) {
+	d := design(c)
 	if !a.ConfLoaded {
 		notice(c, a.t("conf.readFirst"), false)
 		return
 	}
-	ui.Text(c, a.t("conf.structuredHint")).FontSize(metaSize).TextColor(design(c).Muted)
-	x, ok := a.SelectedDistro()
-	if ok && x.Version == 2 {
-		a.configBool(c, "systemd", a.t("conf.systemdHint"), "boot", "systemd")
-	}
-	a.configField(c, "default-user", a.t("manage.user"), a.t("conf.userHint"), "user", "default", &a.ConfText, &a.ConfErr)
-	a.configBool(c, a.t("conf.interop"), "", "interop", "enabled")
+	ui.Column(c).FillWidth().Padding(16).Gap(14).Radius(rowRadius).Background(d.SubtleFill).Children(func() {
+		ui.Text(c, a.t("conf.structuredHint")).FontSize(metaSize).TextColor(d.Muted).LineHeight(1.35)
+		x, ok := a.SelectedDistro()
+		if ok && x.Version == 2 {
+			a.configBool(c, "systemd", a.t("conf.systemdHint"), "boot", "systemd")
+		}
+		a.configField(c, "default-user", a.t("manage.user"), a.t("conf.userHint"), "user", "default", &a.ConfText, &a.ConfErr)
+		a.configBool(c, a.t("conf.interop"), "", "interop", "enabled")
+	})
 }
+
 func (a *App) viewStructuredGlobal(c *ui.Context) {
-	ui.Grid(c).Columns(2).Gap(16).Children(func() {
+	ui.Grid(c).Columns(2).Gap(18).Children(func() {
 		a.configField(c, "memory", a.t("conf.memory"), "8GB", "wsl2", "memory", &a.WSLConfigText, &a.WSLConfigErr)
 		a.configField(c, "processors", a.t("conf.cpu"), "1–1024", "wsl2", "processors", &a.WSLConfigText, &a.WSLConfigErr)
 		a.configField(c, "swap", a.t("conf.swap"), "0 / 4GB", "wsl2", "swap", &a.WSLConfigText, &a.WSLConfigErr)
@@ -151,19 +155,21 @@ func (a *App) configBool(c *ui.Context, label, hint, section, key string) {
 	}
 	value, _ := doc.Get(section, key)
 	enabled := value == "true"
-	if ui.Checkbox(c, &enabled, label).Changed() {
-		next := "false"
-		if enabled {
-			next = "true"
+	ui.Column(c).Gap(4).Children(func() {
+		if ui.Checkbox(c, &enabled, label).Changed() {
+			next := "false"
+			if enabled {
+				next = "true"
+			}
+			text, e := config.UpdateField(a.ConfText, section, key, next)
+			if e != nil {
+				a.ConfErr = e.Error()
+			} else {
+				a.ConfText = text
+			}
 		}
-		text, e := config.UpdateField(a.ConfText, section, key, next)
-		if e != nil {
-			a.ConfErr = e.Error()
-		} else {
-			a.ConfText = text
+		if hint != "" {
+			ui.Text(c, hint).FontSize(captionSize).TextColor(design(c).Muted)
 		}
-	}
-	if hint != "" {
-		ui.Text(c, hint).FontSize(captionSize).TextColor(design(c).Muted)
-	}
+	})
 }

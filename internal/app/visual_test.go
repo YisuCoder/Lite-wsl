@@ -471,4 +471,21 @@ func TestExportPreviewsV3(t *testing.T) {
 		a.DetailOpen = true
 		save(t, "theme-light-home-1200x840", a, 1200, 840, false)
 	})
+	t.Run("detail-management", func(t *testing.T) {
+		a := richApp(t)
+		a.SetThemeID("one-dark-pro")
+		a.Select("Ubuntu")
+		a.DetailOpen = true
+		a.DetailTab = 2
+		save(t, "state-detail-management-1200x840", a, 1200, 840, true)
+	})
+	t.Run("detail-config", func(t *testing.T) {
+		a := richApp(t)
+		a.SetThemeID("one-dark-pro")
+		a.Select("Ubuntu")
+		a.DetailOpen = true
+		a.DetailTab = 1
+		a.doReadConf(a.Distros[0])
+		save(t, "state-detail-config-1200x840", a, 1200, 840, true)
+	})
 }
