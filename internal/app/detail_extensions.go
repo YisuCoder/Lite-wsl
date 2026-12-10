@@ -29,6 +29,17 @@ func (a *App) LoadDetails() {
 			return result{}, e
 		}
 		info, e := b.Details(ctx, d)
+		// 仅在发行版确实运行中时自动采集 Fastfetch 实时信息，绝不隐式启动已停止发行版。
+		if e == nil && d.State == wsl.Running {
+			if fb, ok := a.Backend.(FastfetchBackend); ok {
+				if ff, fe := fb.FetchFastfetch(ctx, d); fe == nil {
+					info.Fetch = ff
+					if ff.OS != "" {
+						info.LinuxOS = ff.OS
+					}
+				}
+			}
+		}
 		return result{info, caps}, e
 	}, func(v result, e error) {
 		x, ok := a.SelectedDistro()
@@ -103,11 +114,15 @@ func (a *App) viewManagement(c *ui.Context, d wsl.Distro) {
 				if selected {
 					bg, border = tok.RowSelected, tok.RowSelectedBorder
 				}
-				btn := ui.ButtonBase(c.Key("manage-op-"+o.op)).Label(o.label).FillWidth().Height(40).Padding(0, 12).Gap(6).
-					Radius(rowRadius).Background(bg).Border(1, border).TextColor(tok.Text).Justify(ui.Start).AccessSelected(selected)
+				btn := ui.ButtonBase(c.Key("manage-op-"+o.op)).Label(o.label).FillWidth().Height(34).Padding(0, 10).Gap(6).
+					Radius(rowRadius).TextColor(tok.Text).Justify(ui.Start).AccessSelected(selected)
+				bgColor, bdColor := bg, border
 				if !selected && btn.Hovered() {
-					btn.Background(tok.HoverSurface).Border(1, tok.Border)
+					bgColor, bdColor = tok.HoverSurface, tok.Line2
 				}
+				btn.Background(hoverColor(btn, "mo-bg", bgColor, selected || btn.Hovered())).
+					Border(1, hoverColor(btn, "mo-bd", bdColor, selected || btn.Hovered()))
+				applyPressScale(btn)
 				btn.Children(func() {
 					txt := ui.Text(c, o.label).Grow(1).MinWidth(0).FontSize(metaSize).SingleLine()
 					if selected {

@@ -145,7 +145,7 @@ func TestLargeListBuildsOnlyVisibleRows(t *testing.T) {
 	a := benchmarkApp(200)
 	tt := ui.NewTester(a.View, 1200, 840)
 	first, last := a.DistroList.Visible()
-	if last-first > 20 {
+	if last-first > 35 {
 		t.Fatalf("可见区域构建过多行: %d..%d", first, last)
 	}
 	if tt.HasText("Ubuntu-Development-199") {

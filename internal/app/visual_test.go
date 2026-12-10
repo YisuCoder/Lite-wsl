@@ -131,15 +131,14 @@ func TestFilterEmptyAndDetailsAreSeparate(t *testing.T) {
 	if !tt.HasText("Ubuntu") {
 		t.Fatal("清除筛选失效")
 	}
-	click(t, tt, "更多操作 Debian")
-	click(t, tt, "发行版详情")
+	click(t, tt, "发行版详情 Debian")
 	click(t, tt, "配置")
 	if !tt.HasText("读取 wsl.conf") {
-		t.Fatal("详情弹层缺少配置入口")
+		t.Fatal("工作区配置页缺少配置入口")
 	}
-	click(t, tt, "关闭")
-	if a.DetailOpen {
-		t.Fatal("详情未关闭")
+	click(t, tt, "概览")
+	if tt.HasText("读取 wsl.conf") {
+		t.Fatal("切回概览后不应显示配置编辑器")
 	}
 }
 
@@ -173,16 +172,25 @@ func TestPrimaryActionsAndThemeSwitch(t *testing.T) {
 	}
 	click(t, tt, "设置")
 	before := tt.Image().RGBAAt(0, 0)
+	click(t, tt, "浅色")
+	if a.Settings.Theme != "light" {
+		t.Fatal("浅色主题选项未生效")
+	}
+	if lightPx := tt.Image().RGBAAt(0, 0); lightPx == before {
+		t.Fatal("实际渲染未切换浅色")
+	}
 	click(t, tt, "深色")
 	if a.Settings.Theme != "dark" {
-		t.Fatal("主题选项未生效")
-	}
-	if after := tt.Image().RGBAAt(0, 0); after == before {
-		t.Fatal("实际渲染未切换深色")
+		t.Fatal("深色主题选项未生效")
 	}
 	click(t, tt, "English")
 	if !tt.HasText("General & appearance") {
 		t.Fatal("设置页面没有即时切换英文")
+	}
+	// 悬浮设置弹窗打开期间应阻隔背景；关闭后返回发行版页。
+	click(t, tt, "Close")
+	if a.SettingsOpen {
+		t.Fatal("设置弹窗未关闭")
 	}
 	click(t, tt, "Distributions")
 	click(t, tt, "Import distribution")
@@ -249,40 +257,39 @@ func TestEmptyFilterClosesStaleDetail(t *testing.T) {
 func TestNarrowWindowDefaultsToListAndHasBackButton(t *testing.T) {
 	a := previewApp(t)
 	tt := ui.NewTester(a.View, 800, 600)
-	tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
+	tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
 	if a.DetailOpen {
 		t.Fatal("窄窗 <1100 启动不应自动打开详情")
 	}
 	if !tt.HasText("Ubuntu") || !tt.HasText("Debian") {
-		t.Fatal("窄窗启动应直接显示发行版列表")
+		t.Fatal("窄窗启动应直接显示发行版卡片")
 	}
-	// 检查 800px rail 导航项在 56px 侧栏内水平居中。
+	// 无侧边栏设计：控制顶栏品牌入口在左上方清晰可达。
 	nav, ok := tt.AccessByRole(ui.RoleButton, "发行版")
 	if !ok {
-		t.Fatal("未找到侧栏导航项")
+		t.Fatal("未找到控制顶栏发行版入口")
 	}
-	center := nav.Bounds.X + nav.Bounds.W/2
-	if center < 26 || center > 30 {
-		t.Fatalf("rail 导航按钮未在 56px 侧栏内居中: %+v", nav.Bounds)
+	if nav.Bounds.X < 0 || nav.Bounds.X+nav.Bounds.W > 800 {
+		t.Fatalf("控制顶栏品牌入口越界: %+v", nav.Bounds)
 	}
 	click(t, tt, "更多操作 Ubuntu")
 	click(t, tt, "发行版详情")
 	if !a.DetailOpen {
 		t.Fatal("点击详情未打开")
 	}
-	back, ok := tt.Access("返回发行版")
+	closeBtn, ok := tt.Access("关闭")
 	if !ok {
-		t.Fatal("窄窗详情缺少“返回发行版”入口")
+		t.Fatal("详情弹窗缺少“关闭”入口")
 	}
-	if back.Bounds.X > 180 || back.Bounds.Y > 100 {
-		t.Fatalf("返回按钮不在详情左上角: %+v", back.Bounds)
+	if closeBtn.Bounds.X+closeBtn.Bounds.W > 800 || closeBtn.Bounds.Y < 0 {
+		t.Fatalf("详情关闭按钮越界: %+v", closeBtn.Bounds)
 	}
-	click(t, tt, "返回发行版")
+	click(t, tt, "关闭")
 	if a.DetailOpen {
-		t.Fatal("点击返回未关闭详情")
+		t.Fatal("点击关闭未关闭详情")
 	}
 	if !tt.HasText("Debian") {
-		t.Fatal("返回后未恢复发行版列表")
+		t.Fatal("关闭后未恢复发行版卡片列表")
 	}
 }
 

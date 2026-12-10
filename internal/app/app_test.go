@@ -308,7 +308,7 @@ func TestTaskFailureShownAndImportValidation(t *testing.T) {
 	fb := &fakeBackend{distros: []wsl.Distro{{Name: "Ubuntu", State: wsl.Stopped, Version: 2}}, importErr: errors.New("磁盘已满")}
 	a, _ := newTestApp(t, fb)
 	tt := ui.NewTester(a.View, 1280, 1100)
-	click(t, tt, "导入 / 导出")
+	click(t, tt, "导入发行版")
 	click(t, tt, "导入 tar")
 	tt.Frame()
 	if !strings.Contains(a.BackupErr, "请填写") {
@@ -331,7 +331,7 @@ func TestOnlineInstallWiring(t *testing.T) {
 	fb := &fakeBackend{distros: []wsl.Distro{}, online: []wsl.Online{{Name: "Ubuntu-24.04", Description: "Ubuntu 24.04 LTS"}}}
 	a, _ := newTestApp(t, fb)
 	tt := ui.NewTester(a.View, 1280, 1000)
-	click(t, tt, "在线安装")
+	click(t, tt, "安装发行版")
 	click(t, tt, "获取在线列表")
 	tt.Frame()
 	if !tt.HasText("Ubuntu-24.04") {

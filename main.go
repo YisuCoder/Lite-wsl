@@ -118,6 +118,9 @@ func main() {
 
 		var tray *mygo.Tray
 		showWindow := func() {
+			if win.IsMinimized() {
+				win.Restore()
+			}
 			win.Show()
 			win.Focus()
 			if poller != nil {
@@ -335,7 +338,14 @@ func themeSource(name string) mygo.ThemeSource {
 	return mygo.ThemeLight
 }
 
-// mainWindowOptions 保留系统窗口边缘、阴影和原生窗口按钮，仅由 View 绘制标题栏内容。
+// mainWindowOptions 保留原生窗口边缘、阴影与三键，使用 36px 简洁顶栏与清晰黑曜石底板。
 func mainWindowOptions(a *app.App) mygo.WindowOptions {
-	return mygo.WindowOptions{Title: "Lite WSL", TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: 44, Width: 1200, Height: 840, Content: ui.View(a.View)}
+	return mygo.WindowOptions{
+		Title:          "Lite WSL",
+		TitleBarStyle:  mygo.TitleBarHidden,
+		TitleBarHeight: 36,
+		Width:          1220,
+		Height:         800,
+		Content:        ui.View(a.View),
+	}
 }

@@ -55,7 +55,7 @@ func TestThemeSourceIsPureBeforeAppReady(t *testing.T) {
 
 func TestMainWindowKeepsNativeFrameWithHiddenTitleBar(t *testing.T) {
 	opts := mainWindowOptions(&app.App{})
-	if opts.Title != "Lite WSL" || opts.TitleBarStyle != mygo.TitleBarHidden || opts.TitleBarHeight != 44 {
+	if opts.Title != "Lite WSL" || opts.TitleBarStyle != mygo.TitleBarHidden || opts.TitleBarHeight != 36 {
 		t.Fatalf("主窗口选项错误: %+v", opts)
 	}
 	if opts.Frameless || opts.HideWindowButtons || opts.DisableShadow {

@@ -1,6 +1,9 @@
 package app
 
 import (
+	"strings"
+
+	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
 	"lite-wsl/internal/theme"
 )
@@ -22,249 +25,451 @@ func (a *App) settingsDirty() bool {
 		a.SettingsPoll != a.SettingsBaselinePoll
 }
 
-func (a *App) viewSettings(c *ui.Context) {
+// viewSettingsModal 1:1 复刻 Tern 视频 00:12–00:20 的居中毛玻璃双栏设置弹窗：
+// glass.Blur(24) + 半透明黑曜石/浅灰质感 + 1px 精致边框 + 340ms 上浮入场 / 140ms 快离场。
+func (a *App) viewSettingsModal(c *ui.Context) {
+	open := a.SettingsOpen
+	ui.DialogBase(c.Key("settings-modal"), &open, func(backdrop, p ui.Element) {
+		d := design(c)
+		_, height := c.Size()
+		backdrop.Background(d.ModalBackdrop).Transition(backdropTransition())
+		modalH := min(float32(600), max(float32(420), height-60))
+		p.Width(780).MaxWidthPercent(92).Height(modalH).MaxHeightPercent(88).
+			Radius(dialogRadius).Clip().
+			Material(glass.Blur{Radius: 24}).Background(modalGlassBg(d)).
+			Border(1, d.Line2).Shadow(0, 20, 52, -8, ui.RGBA(0, 0, 0, 0.48)).
+			Transition(modalTransition())
+		if d.Dark {
+			p.InsetShadow(0, 1, 0, 0, ui.RGBA(255, 255, 255, 0.06))
+		}
+		a.viewSettingsTwoPane(c, true)
+	})
+	if !open {
+		a.CloseSettings()
+	}
+}
+
+// viewSettingsEmbedded 在直接切换 a.Page == "settings" 时呈现同一套 Tern 双栏设置界面。
+func (a *App) viewSettingsEmbedded(c *ui.Context) {
+	a.viewSettingsTwoPane(c, false)
+}
+
+func (a *App) settingsMatchesQuery(parts ...string) bool {
+	q := strings.ToLower(strings.TrimSpace(a.SettingsQuery))
+	if q == "" {
+		return true
+	}
+	for _, p := range parts {
+		if strings.Contains(strings.ToLower(p), q) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 	d := design(c)
 	a.ensureSettingsBaseline()
 	width, _ := c.Size()
-	pad := pagePadFor(width)
-	sideW := sidebarWidthFor(width)
-	pathInputWidth := float32(320)
-	if avail := width - sideW - 360; avail < pathInputWidth {
-		pathInputWidth = max(190, avail)
+	compactNav := width < 760
+	pathInputWidth := float32(236)
+	if !isModal && width >= 1100 {
+		pathInputWidth = 290
+	} else if width < 820 {
+		pathInputWidth = 180
 	}
 
-	ui.Column(c).Grow(1).FillHeight().MinHeight(0).Background(d.Canvas).Children(func() {
-		ui.Scroll(c.Key("settings-scroll")).Grow(1).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(880).Padding(12, pad, pad, pad).Gap(20).Children(func() {
-				pageHeader(c, a.t("page.settings"), a.t("desc.settings"), func() {
-					tabs(c, "settings-tabs", &a.SettingsTab, a.t("settings.general"), a.t("settings.global"))
-				})
-				notice(c, a.Toast, false)
+	leftBg := d.Sidebar
+	rightBg := d.Canvas
+	if isModal {
+		leftBg = modalSidebarBg(d)
+		rightBg = modalGlassBg(d)
+	}
 
-				if a.SettingsTab == 1 {
-					panel(c).Children(func() {
-						sectionHeading(c, a.t("settings.wslTitle"), a.t("settings.wslHint"), "")
-						ui.Row(c).FillWidth().Padding(10, 14).Gap(10).Radius(rowRadius).Background(d.SubtleFill).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, a.WSLConfigPath).Grow(1).MinWidth(0).FontSize(metaSize).TextColor(d.Muted).SingleLine().Tooltip(a.WSLConfigPath)
-							a.pathPicker(c, "global-config", &a.WSLConfigPath, "open-config")
-						})
-						separator(c)
-						a.viewStructuredGlobal(c)
-						ui.Row(c).Children(func() {
-							actionButton(c, a.t("conf.advanced"), "code", ghost).OnClick(func() { a.GlobalAdvanced = !a.GlobalAdvanced })
-						})
-						if a.GlobalAdvanced {
-							editor(c, "wslconfig", a.t("settings.wslconfig"), &a.WSLConfigText, 220)
-						}
-						notice(c, a.WSLConfigErr, true)
-						notice(c, a.WSLConfigMsg, false)
-					})
-					return
+	ui.Row(c).Fill().MinHeight(0).Background(rightBg).AlignItems(ui.Stretch).Children(func() {
+		// 左栏：Tern 设置导航 + 实时搜索框 + 底部版本与 settings.json 标识。
+		navW := float32(194)
+		if compactNav {
+			navW = 152
+		}
+		ui.Column(c).Width(navW).Shrink(0).FillHeight().Padding(12, 10).Gap(8).
+			Background(leftBg).BorderWidth(0, 1, 0, 0).BorderColor(d.Line1).Children(func() {
+			ui.Text(c, a.t("page.settings")).FontSize(cardTitleSize).FontWeight(600).Padding(2, 6).SingleLine()
+
+			sbox := ui.Row(c.Key("settings-search-box")).FillWidth().Height(controlHeight).
+				Padding(0, 5, 0, 8).Gap(6).Radius(controlRadius).Background(d.FieldBg).Border(1, d.Line1)
+			if sbox.FocusWithin() {
+				sbox.Border(1, d.Accent)
+			}
+			sbox.Children(func() {
+				ui.Icon(c, icons["search"]).FontSize(iconXs).TextColor(d.Text3).Shrink(0)
+				inp := ui.TextInputBase(c.Key("settings-search"), &a.SettingsQuery).Grow(1).MinWidth(0).
+					FontSize(bodySize).Label(a.t("settings.search")).Placeholder(a.t("settings.search"))
+				if inp.Focused() {
+					sbox.Border(1, d.Accent)
 				}
-
-				// 系统设置分组 1：外观与经典主题。
-				ui.Column(c).FillWidth().Gap(8).Children(func() {
-					settingGroupLabel(c, a.t("settings.appearance"))
-					settingGroup(c).Children(func() {
-						settingRow(c, a.t("settings.mode"), a.t("settings.modeHint"), func() {
-							ui.Row(c.Key("appearance-mode")).Height(controlHeight).Gap(2).Padding(3).Radius(controlRadius).
-								Background(d.TrackBg).Border(1, d.BorderSubtle).Shrink(0).Children(func() {
-								modeIcons := [3]string{"system", "sun", "moon"}
-								for i, name := range []string{"system", "light", "dark"} {
-									selected := a.ThemeIdx == i
-									e := ui.ButtonBase(c.Key(name)).Label(a.t("theme."+name)).Height(controlHeight-6).Padding(0, 11).Gap(6).
-										Radius(6).FontSize(metaSize).TextColor(d.Muted).AccessSelected(selected)
-									if selected {
-										pillBg := d.Surface
-										if d.Dark {
-											pillBg = d.Inset
-										}
-										e.Background(pillBg).TextColor(d.Text)
-										if !d.Dark {
-											e.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08))
-										}
-									} else if e.Hovered() {
-										e.Background(d.HoverSurface).TextColor(d.Text)
-									}
-									e.Children(func() {
-										ui.Icon(c, icons[modeIcons[i]]).FontSize(iconXs)
-										txt := ui.Text(c, a.t("theme."+name)).SingleLine()
-										if selected {
-											txt.FontWeight(600)
-										}
-									}).OnClick(func() {
-										a.SetTheme(i)
-										a.SettingsBaseline.Theme = a.Settings.Theme
-										a.invalidate()
-									})
-								}
-							})
-						})
-
-						insetSeparator(c)
-
-						// 6 套经典主题：真实 52px 迷你桌面预览 + 精致强调描边选中。
-						ui.Column(c).FillWidth().Padding(16, 20).Gap(12).Children(func() {
-							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Baseline).Children(func() {
-								ui.Text(c, a.t("theme.classic")).FontSize(bodySize).FontWeight(600)
-								ui.Text(c, a.t("theme.classicHint")).FontSize(metaSize).TextColor(d.Muted).SingleLine()
-							})
-							ui.Grid(c).Key("classic-themes").Columns(3).Gap(12).Children(func() {
-								for _, id := range theme.Classic {
-									t, ok := theme.Lookup(id)
-									if !ok {
-										continue
-									}
-									thumb := tokensFor(t, t.Appearance == "dark")
-									selected := a.Settings.Theme == t.ID
-									card := ui.ButtonBase(c.Key(t.ID)).Label(t.Name).Column().AlignItems(ui.Stretch).Justify(ui.Start).
-										Gap(8).Padding(9).Radius(rowRadius).AccessSelected(selected)
-									if selected {
-										card.Border(1.5, d.Accent).Background(d.RowSelected)
-									} else if card.Hovered() {
-										card.Border(1, d.Border).Background(d.HoverSurface)
-									} else {
-										card.Border(1, d.BorderSubtle).Background(d.SubtleFill)
-									}
-									card.Children(func() {
-										// 52px 迷你桌面窗口预览：侧栏 + 左侧强调条 + 双卡片 + 状态圆点。
-										ui.Row(c).FillWidth().Height(52).Radius(chipRadius).Clip().Background(thumb.Canvas).Border(1, thumb.BorderSubtle).Children(func() {
-											ui.Column(c).Width(28).FillHeight().Padding(6, 5).Gap(4).Background(thumb.Sidebar).
-												BorderWidth(0, 1, 0, 0).BorderColor(thumb.BorderSubtle).Children(func() {
-												ui.Box(c).Size(6, 6).Radius(2).Background(thumb.Accent)
-												ui.Row(c).FillWidth().Gap(2).AlignItems(ui.Center).Children(func() {
-													ui.Box(c).Size(2, 6).Radius(1).Background(thumb.Accent)
-													ui.Box(c).Grow(1).Height(4).Radius(2).Background(thumb.NavSelected)
-												})
-												ui.Box(c).FillWidth().Height(3).Radius(2).Background(thumb.Border)
-												ui.Box(c).Width(14).Height(3).Radius(2).Background(thumb.BorderSubtle)
-											})
-											ui.Column(c).Grow(1).FillHeight().Padding(6, 7).Gap(5).Background(thumb.Canvas).Children(func() {
-												ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
-													ui.Box(c).Width(28).Height(4).Radius(2).Background(thumb.Text)
-													ui.Spacer(c)
-													ui.Box(c).Width(16).Height(7).Radius(3).Background(thumb.Accent)
-												})
-												ui.Row(c).FillWidth().Padding(4, 5).Gap(5).Radius(4).Background(thumb.Surface).AlignItems(ui.Center).Children(func() {
-													ui.Box(c).Size(5, 5).Radius(3).Background(thumb.Success)
-													ui.Box(c).Width(36).Height(3).Radius(2).Background(thumb.Text)
-												})
-												ui.Row(c).FillWidth().Padding(4, 5).Gap(5).Radius(4).Background(thumb.Surface).AlignItems(ui.Center).Children(func() {
-													ui.Box(c).Size(5, 5).Radius(3).Background(thumb.Muted)
-													ui.Box(c).Width(24).Height(3).Radius(2).Background(thumb.Muted)
-												})
-											})
-										})
-										ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
-											txt := ui.Text(c, t.Name).Grow(1).MinWidth(0).FontSize(metaSize).SingleLine()
-											if selected {
-												txt.FontWeight(600)
-												ui.Icon(c, icons["check"]).FontSize(iconSm).TextColor(d.Accent).Shrink(0)
-											}
-										})
-									}).OnClick(func() {
-										a.SetThemeID(t.ID)
-										a.SettingsBaseline.Theme = a.Settings.Theme
-										a.invalidate()
-									})
-								}
-							})
-						})
-
-						insetSeparator(c)
-
-						settingRow(c, a.t("common.language"), a.t("settings.languageHint"), func() {
-							tabsChanged(c, "language", &a.LangIdx, func(i int) { a.SetLanguage(i); a.invalidate() }, "中文", "English")
-						})
+				if a.SettingsQuery != "" {
+					clr := ui.ButtonBase(c.Key("settings-search-clear")).Label(a.t("filter.clearSearch")).
+						Size(16, 16).Center().Radius(4).TextColor(d.Text3).Shrink(0)
+					if clr.Hovered() {
+						clr.Background(d.HoverSidebar).TextColor(d.Text)
+					}
+					clr.Children(func() { ui.Icon(c, icons["close"]).FontSize(11) }).OnClick(func() {
+						a.SettingsQuery = ""
+						a.invalidate()
 					})
-				})
-
-				// 系统设置分组 2：运行偏好。
-				ui.Column(c).FillWidth().Gap(8).Children(func() {
-					settingGroupLabel(c, a.t("settings.behavior"))
-					settingGroup(c).Children(func() {
-						settingRow(c, a.t("settings.closeToTray"), a.t("settings.trayHint"), func() {
-							ui.Switch(c, &a.Settings.CloseToTray).Label(a.t("settings.closeToTray"))
-						})
-						insetSeparator(c)
-						settingRow(c, a.t("settings.poll"), a.t("settings.pollHint"), func() {
-							compactInput(c, "poll", a.t("settings.poll"), &a.SettingsPoll, 92)
-							ui.Text(c, a.t("settings.secondsUnit")).FontSize(metaSize).TextColor(d.Muted)
-						})
-					})
-				})
-
-				// 系统设置分组 3：外部工具。
-				ui.Column(c).FillWidth().Gap(8).Children(func() {
-					settingGroupLabel(c, a.t("settings.launchers"))
-					settingGroup(c).Children(func() {
-						settingRow(c, a.t("settings.terminalLabel"), a.t("settings.terminalHint"), func() {
-							compactInput(c, "terminal", a.t("settings.terminalLabel"), &a.Settings.TerminalCommand, pathInputWidth)
-						})
-						insetSeparator(c)
-						settingRow(c, a.t("settings.ideLabel"), a.t("settings.ideHint"), func() {
-							compactInput(c, "ide", a.t("settings.ideLabel"), &a.Settings.IDEPath, pathInputWidth)
-						})
-					})
-				})
+				}
 			})
+
+			ui.Column(c).Grow(1).FillWidth().Gap(2).Children(func() {
+				type catItem struct {
+					tab   int
+					icon  string
+					label string
+				}
+				cats := []catItem{
+					{0, "sliders", a.t("settings.general")},
+					{2, "palette", a.t("settings.appearance")},
+					{3, "wrench", a.t("settings.catTools")},
+					{1, "globe", a.t("settings.global")},
+				}
+				for _, cat := range cats {
+					active := a.SettingsTab == cat.tab
+					btn := ui.ButtonBase(c.Key("settings-cat-" + cat.icon)).Label(cat.label).
+						Height(navItemHeight).FillWidth().Radius(controlRadius).Padding(0, 8).Gap(7).
+						Justify(ui.Start).AlignItems(ui.Center).AccessSelected(active)
+					bg, fg := ui.Transparent, d.Text3
+					if active {
+						bg, fg = d.NavSelected, d.Text
+					} else if btn.Hovered() {
+						bg, fg = d.HoverSidebar, d.Text2
+					}
+					btn.Background(hoverColor(btn, "scat-bg", bg, active || btn.Hovered())).
+						TextColor(hoverColor(btn, "scat-fg", fg, active || btn.Hovered()))
+					applyPressScale(btn)
+					btn.Children(func() {
+						ic := ui.Icon(c, icons[cat.icon]).FontSize(iconSm).Shrink(0)
+						if active {
+							ic.TextColor(d.Accent)
+						}
+						txt := ui.Text(c, cat.label).FontSize(bodySize).SingleLine().Grow(1).MinWidth(0)
+						if active {
+							txt.FontWeight(500)
+						}
+					}).OnClick(func() {
+						a.SettingsTab = cat.tab
+						a.invalidate()
+					})
+				}
+			})
+
+			ui.Box(c).Height(1).FillWidth().Background(d.Line1)
+			ui.Text(c, a.t("settings.versionTag")).Font(monoFont).
+				FontSize(10).TextColor(d.Text4).Padding(2, 4).SingleLine()
 		})
 
-		// 吸底保存 / Dirty Bar：始终在视口底部可见，不会随表单滚出视口。
-		dirty := a.settingsDirty()
-		ui.Row(c.Key("settings-sticky-bar")).Shrink(0).FillWidth().Padding(12, pad).Gap(10).AlignItems(ui.Center).
-			Background(d.Surface).BorderWidth(1, 0, 0, 0).BorderColor(d.BorderSubtle).Children(func() {
-			if a.SettingsTab == 1 {
-				statusText := a.WSLConfigPath
-				statusColor := d.Muted
-				if a.WSLConfigErr != "" {
-					statusText, statusColor = a.WSLConfigErr, d.Danger
-				} else if a.WSLConfigMsg != "" {
-					statusText, statusColor = a.WSLConfigMsg, d.Success
-				}
-				ui.Text(c, statusText).Grow(1).MinWidth(0).FontSize(metaSize).TextColor(statusColor).SingleLine().Tooltip(statusText)
-				actionButton(c, a.t("settings.loadWsl"), "refresh", secondary).OnClick(func() { a.LoadWSLConfig(); a.invalidate() })
-				actionButton(c, a.t("settings.saveWsl"), "check", primary).Disabled(a.WSLConfig == nil || a.WSLConfigErr != "").OnClick(func() { a.SaveWSLConfig(); a.invalidate() })
-				return
+		// 右栏：Tern prefs.css / pf-doc 杂志留白排版（无生硬 40px 顶部横线，直接 22px 紧凑字距大标题 + 右上角轻关按钮）。
+		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
+			sectionTitle := a.t("settings.general")
+			switch a.SettingsTab {
+			case 1:
+				sectionTitle = a.t("settings.global")
+			case 2:
+				sectionTitle = a.t("settings.appearance")
+			case 3:
+				sectionTitle = a.t("settings.launchers")
 			}
-			ui.Row(c).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-				switch {
-				case a.SettingsErr != "":
-					ui.Icon(c, icons["alert"]).FontSize(iconSm).TextColor(d.Danger).Shrink(0)
-					ui.Text(c, a.SettingsErr).FontSize(metaSize).TextColor(d.Danger).SingleLine().Grow(1).MinWidth(0)
-				case dirty:
-					ui.Box(c).Size(7, 7).Radius(4).Background(d.Warning).Shrink(0)
-					ui.Text(c, a.t("settings.unsaved")).FontSize(metaSize).FontWeight(500).TextColor(d.Text).SingleLine()
-				case a.SettingsMsg != "":
-					ui.Icon(c, icons["check"]).FontSize(iconSm).TextColor(d.Success).Shrink(0)
-					ui.Text(c, a.SettingsMsg).FontSize(metaSize).TextColor(d.Success).SingleLine()
-				default:
-					ui.Text(c, a.t("settings.savedStatus")).FontSize(metaSize).TextColor(d.Muted).SingleLine()
-				}
-			})
-			if dirty {
-				actionButton(c, a.t("settings.reset"), "", ghost).OnClick(func() {
-					a.Settings.CloseToTray = a.SettingsBaseline.CloseToTray
-					a.Settings.TerminalCommand = a.SettingsBaseline.TerminalCommand
-					a.Settings.IDEPath = a.SettingsBaseline.IDEPath
-					a.SettingsPoll = a.SettingsBaselinePoll
-					if a.SettingsBaseline.Language == "en" {
-						a.SetLanguage(1)
-					} else {
-						a.SetLanguage(0)
+
+			ui.Scroll(c.Key("settings-scroll")).Grow(1).Children(func() {
+				ui.Column(c).FillWidth().Padding(22, 26, 24, 26).Gap(18).Children(func() {
+					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+						ui.Text(c, sectionTitle).FontSize(heroTitleSize).FontWeight(600).LetterSpacing(titleTrack).Grow(1).MinWidth(0).SingleLine()
+						if isModal {
+							iconButton(c.Key("settings-close"), a.t("common.close"), "close").OnClick(func() {
+								a.CloseSettings()
+								a.invalidate()
+							})
+						}
+					})
+					notice(c, a.Toast, false)
+					searching := strings.TrimSpace(a.SettingsQuery) != ""
+
+					if a.SettingsTab == 1 && !searching {
+						a.viewSettingsGlobalSection(c)
+						return
 					}
-					a.SettingsErr = ""
-					a.invalidate()
+
+					matched := 0
+					showAppearance := searching || a.SettingsTab == 0 || a.SettingsTab == 2
+					showGeneral := searching || a.SettingsTab == 0
+					showTools := searching || a.SettingsTab == 0 || a.SettingsTab == 3
+					showGlobalInSearch := searching
+
+					if showAppearance && a.settingsMatchesQuery(
+						a.t("settings.appearance"), a.t("settings.mode"), a.t("theme.classic"),
+						a.t("common.language"), "theme", "light", "dark", "tern", "one dark", "nord", "dracula", "tokyo", "gruvbox", "catppuccin", "english", "中文",
+					) {
+						matched++
+						a.viewSettingsAppearanceSection(c, showGeneral)
+					}
+
+					if showGeneral && a.settingsMatchesQuery(
+						a.t("settings.behavior"), a.t("settings.closeToTray"), a.t("settings.trayHint"),
+						a.t("settings.poll"), a.t("settings.pollHint"), "tray", "poll",
+					) {
+						matched++
+						ui.Column(c).FillWidth().Gap(6).Children(func() {
+							settingGroupLabel(c, a.t("settings.behavior"))
+							settingGroup(c).Children(func() {
+								settingRow(c, a.t("settings.closeToTray"), a.t("settings.trayHint"), func() {
+									ternSwitch(c, "close-to-tray", a.t("settings.closeToTray"), &a.Settings.CloseToTray)
+								})
+								insetSeparator(c)
+								settingRow(c, a.t("settings.poll"), a.t("settings.pollHint"), func() {
+									compactInput(c, "poll", a.t("settings.poll"), &a.SettingsPoll, 76)
+									ui.Text(c, a.t("settings.secondsUnit")).FontSize(metaSize).TextColor(d.Text3)
+								})
+							})
+						})
+					}
+
+					if showTools && a.settingsMatchesQuery(
+						a.t("settings.launchers"), a.t("settings.terminalLabel"), a.t("settings.terminalHint"),
+						a.t("settings.ideLabel"), a.t("settings.ideHint"), "terminal", "ide", "code", "wt", "cmd",
+					) {
+						matched++
+						ui.Column(c).FillWidth().Gap(6).Children(func() {
+							settingGroupLabel(c, a.t("settings.launchers"))
+							settingGroup(c).Children(func() {
+								settingRow(c, a.t("settings.terminalLabel"), a.t("settings.terminalHint"), func() {
+									compactInput(c, "terminal", a.t("settings.terminalLabel"), &a.Settings.TerminalCommand, pathInputWidth)
+								})
+								insetSeparator(c)
+								settingRow(c, a.t("settings.ideLabel"), a.t("settings.ideHint"), func() {
+									compactInput(c, "ide", a.t("settings.ideLabel"), &a.Settings.IDEPath, pathInputWidth)
+								})
+							})
+						})
+					}
+
+					if showGlobalInSearch && a.settingsMatchesQuery(
+						a.t("settings.global"), ".wslconfig", a.t("conf.memory"), a.t("conf.cpu"), a.t("conf.swap"), a.t("conf.network"), "wsl",
+					) {
+						matched++
+						a.viewSettingsGlobalSection(c)
+					}
+
+					if searching && matched == 0 {
+						ui.Column(c).FillWidth().Padding(32, 16).Center().Gap(6).Children(func() {
+							ui.Icon(c, icons["search"]).FontSize(22).TextColor(d.Text4)
+							ui.Text(c, a.t("settings.noMatch")).FontSize(bodySize).TextColor(d.Text3)
+						})
+					}
+				})
+			})
+
+			a.viewSettingsStickyBar(c, isModal)
+		})
+	})
+}
+
+func (a *App) viewSettingsAppearanceSection(c *ui.Context, includeLanguage bool) {
+	d := design(c)
+	ui.Column(c).FillWidth().Gap(6).Children(func() {
+		settingGroupLabel(c, a.t("settings.appearance"))
+		settingGroup(c).Children(func() {
+			settingRow(c, a.t("settings.mode"), a.t("settings.modeHint"), func() {
+				ui.Row(c.Key("appearance-mode")).Height(controlHeight).Gap(2).Padding(2).Radius(controlRadius).
+					Background(d.TrackBg).Border(1, d.Line2).Shrink(0).Children(func() {
+					modeIcons := [3]string{"system", "sun", "moon"}
+					for i, name := range []string{"system", "light", "dark"} {
+						selected := a.ThemeIdx == i
+						e := ui.ButtonBase(c.Key(name)).Label(a.t("theme."+name)).Height(controlHeight-6).Padding(0, 8).Gap(5).
+							Radius(4).FontSize(metaSize).AccessSelected(selected)
+						bg, fg := ui.Transparent, d.Text3
+						if selected {
+							bg = d.Surface
+							if d.Dark {
+								bg = d.Inset
+							}
+							fg = d.Text
+						} else if e.Hovered() {
+							bg, fg = d.HoverSurface, d.Text
+						}
+						e.Background(hoverColor(e, "mode-bg", bg, selected || e.Hovered())).
+							TextColor(hoverColor(e, "mode-fg", fg, selected || e.Hovered()))
+						e.Children(func() {
+							ui.Icon(c, icons[modeIcons[i]]).FontSize(iconXs)
+							txt := ui.Text(c, a.t("theme."+name)).SingleLine()
+							if selected {
+								txt.FontWeight(600)
+							}
+						}).OnClick(func() {
+							a.SetTheme(i)
+							a.SettingsBaseline.Theme = a.Settings.Theme
+							a.invalidate()
+						})
+					}
+				})
+			})
+
+			insetSeparator(c)
+
+			// 1:1 复刻 Tern 视频 00:14：4 列超紧凑主题色点卡片（内置 Tern Dark/Light + 6 套经典主题 = 4×2 网格）。
+			ui.Column(c).FillWidth().Padding(11, 14).Gap(9).Children(func() {
+				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Baseline).Children(func() {
+					ui.Text(c, a.t("theme.classic")).FontSize(bodySize).FontWeight(500)
+					ui.Text(c, a.t("theme.classicHint")).FontSize(metaSize).TextColor(d.Text3).SingleLine()
+				})
+				type swatchItem struct {
+					id   string
+					name string
+					th   theme.Theme
+					dark bool
+				}
+				swatches := []swatchItem{
+					{id: "dark", name: "Tern Dark", th: theme.Dark, dark: true},
+					{id: "light", name: "Tern Light", th: theme.Light, dark: false},
+				}
+				for _, id := range theme.Classic {
+					if t, ok := theme.Lookup(id); ok {
+						swatches = append(swatches, swatchItem{id: t.ID, name: t.Name, th: t, dark: t.Appearance == "dark"})
+					}
+				}
+				ui.Grid(c).Key("classic-themes").Columns(4).Gap(7).Children(func() {
+					for _, sw := range swatches {
+						thumb := tokensFor(sw.th, sw.dark)
+						selected := a.Settings.Theme == sw.id
+						card := ui.ButtonBase(c.Key("swatch-" + sw.id)).Label(sw.name).Column().AlignItems(ui.Stretch).Justify(ui.Start).
+							Gap(6).Padding(8, 9).Radius(rowRadius).Background(thumb.Canvas).AccessSelected(selected)
+						bd := thumb.Line2
+						bdW := float32(1)
+						if selected {
+							bd = d.Accent
+							bdW = 1.5
+						} else if card.Hovered() {
+							bd = thumb.Line4
+						}
+						card.Border(bdW, hoverColor(card, "tc-bd", bd, selected || card.Hovered()))
+						applyPressScale(card)
+						card.Children(func() {
+							ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+								txt := ui.Text(c, sw.name).Grow(1).MinWidth(0).FontSize(metaSize).TextColor(thumb.Text).SingleLine()
+								if selected {
+									txt.FontWeight(600)
+									ui.Icon(c, icons["check"]).FontSize(11).TextColor(thumb.Accent).Shrink(0)
+								}
+							})
+							ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+								for _, dot := range []ui.Color{thumb.Accent, thumb.Success, thumb.Warning, thumb.Danger, thumb.Text, thumb.Inset} {
+									ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
+								}
+							})
+							tag := "Dark"
+							if !thumb.Dark {
+								tag = "Light"
+							}
+							ui.Text(c, tag).FontSize(10).TextColor(thumb.Text3).SingleLine()
+						}).OnClick(func() {
+							a.SetThemeID(sw.id)
+							a.SettingsBaseline.Theme = a.Settings.Theme
+							a.invalidate()
+						})
+					}
+				})
+			})
+
+			if includeLanguage {
+				insetSeparator(c)
+				settingRow(c, a.t("common.language"), a.t("settings.languageHint"), func() {
+					tabsChanged(c, "language", &a.LangIdx, func(i int) { a.SetLanguage(i); a.invalidate() }, "中文", "English")
 				})
 			}
-			actionButton(c, a.t("settings.save"), "check", primary).OnClick(func() {
-				a.SaveSettings()
-				if a.SettingsErr == "" {
-					a.SettingsBaseline = a.Settings
-					a.SettingsBaselinePoll = a.SettingsPoll
+		})
+	})
+}
+
+func (a *App) viewSettingsGlobalSection(c *ui.Context) {
+	d := design(c)
+	panel(c).Children(func() {
+		sectionHeading(c, a.t("settings.wslTitle"), a.t("settings.wslHint"), "")
+		ui.Row(c).FillWidth().Padding(8, 12).Gap(8).Radius(rowRadius).Background(d.FieldBg).Border(1, d.Line1).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, a.WSLConfigPath).Grow(1).MinWidth(0).Font(monoFont).
+				FontSize(metaSize).TextColor(d.Text3).SingleLine().Tooltip(a.WSLConfigPath)
+			a.pathPicker(c, "global-config", &a.WSLConfigPath, "open-config")
+		})
+		separator(c)
+		a.viewStructuredGlobal(c)
+		ui.Row(c).Children(func() {
+			actionButton(c, a.t("conf.advanced"), "code", ghost).OnClick(func() { a.GlobalAdvanced = !a.GlobalAdvanced })
+		})
+		if a.GlobalAdvanced {
+			editor(c, "wslconfig", a.t("settings.wslconfig"), &a.WSLConfigText, 200)
+		}
+		notice(c, a.WSLConfigErr, true)
+		notice(c, a.WSLConfigMsg, false)
+	})
+}
+
+func (a *App) viewSettingsStickyBar(c *ui.Context, isModal bool) {
+	d := design(c)
+	dirty := a.settingsDirty()
+	barBg := d.Sidebar
+	if isModal {
+		barBg = modalSidebarBg(d)
+	}
+	ui.Row(c.Key("settings-sticky-bar")).Shrink(0).FillWidth().Padding(9, 18).Gap(8).AlignItems(ui.Center).
+		Background(barBg).BorderWidth(1, 0, 0, 0).BorderColor(d.Line1).Children(func() {
+		if a.SettingsTab == 1 {
+			statusText := a.WSLConfigPath
+			statusColor := d.Text3
+			if a.WSLConfigErr != "" {
+				statusText, statusColor = a.WSLConfigErr, d.Danger
+			} else if a.WSLConfigMsg != "" {
+				statusText, statusColor = a.WSLConfigMsg, d.Success
+			}
+			ui.Text(c, statusText).Grow(1).MinWidth(0).FontSize(metaSize).TextColor(statusColor).SingleLine().Tooltip(statusText)
+			actionButton(c, a.t("settings.loadWsl"), "refresh", secondary).OnClick(func() { a.LoadWSLConfig(); a.invalidate() })
+			actionButton(c, a.t("settings.saveWsl"), "check", primary).Disabled(a.WSLConfig == nil || a.WSLConfigErr != "").OnClick(func() { a.SaveWSLConfig(); a.invalidate() })
+			return
+		}
+		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+			switch {
+			case a.SettingsErr != "":
+				ui.Icon(c, icons["alert"]).FontSize(iconSm).TextColor(d.Danger).Shrink(0)
+				ui.Text(c, a.SettingsErr).FontSize(metaSize).TextColor(d.Danger).SingleLine().Grow(1).MinWidth(0)
+			case dirty:
+				ui.Box(c).Size(6, 6).Radius(3).Background(d.Warning).Shrink(0)
+				ui.Text(c, a.t("settings.unsaved")).FontSize(metaSize).FontWeight(500).TextColor(d.Text).SingleLine()
+			case a.SettingsMsg != "":
+				ui.Icon(c, icons["check"]).FontSize(iconSm).TextColor(d.Success).Shrink(0)
+				ui.Text(c, a.SettingsMsg).FontSize(metaSize).TextColor(d.Success).SingleLine()
+			default:
+				ui.Text(c, a.t("settings.savedStatus")).FontSize(metaSize).TextColor(d.Text3).SingleLine()
+			}
+		})
+		if dirty {
+			actionButton(c, a.t("settings.reset"), "", ghost).OnClick(func() {
+				a.Settings.CloseToTray = a.SettingsBaseline.CloseToTray
+				a.Settings.TerminalCommand = a.SettingsBaseline.TerminalCommand
+				a.Settings.IDEPath = a.SettingsBaseline.IDEPath
+				a.SettingsPoll = a.SettingsBaselinePoll
+				if a.SettingsBaseline.Language == "en" {
+					a.SetLanguage(1)
+				} else {
+					a.SetLanguage(0)
 				}
+				a.SettingsErr = ""
 				a.invalidate()
 			})
+		}
+		actionButton(c, a.t("settings.save"), "check", primary).OnClick(func() {
+			a.SaveSettings()
+			if a.SettingsErr == "" {
+				a.SettingsBaseline = a.Settings
+				a.SettingsBaselinePoll = a.SettingsPoll
+			}
+			a.invalidate()
 		})
 	})
 }

@@ -96,3 +96,11 @@ func (r Real) Manage(ctx context.Context, d wsl.Distro, op, value string) error 
 func (r Real) BatchResources(ctx context.Context, ds []wsl.Distro) (map[string]wsl.Resources, string) {
 	return r.Client.BatchResources(ctx, ds)
 }
+
+type FastfetchBackend interface {
+	FetchFastfetch(context.Context, wsl.Distro) (wsl.FastfetchInfo, error)
+}
+
+func (r Real) FetchFastfetch(ctx context.Context, d wsl.Distro) (wsl.FastfetchInfo, error) {
+	return r.Client.FetchFastfetch(ctx, d)
+}

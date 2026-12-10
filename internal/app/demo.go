@@ -16,7 +16,11 @@ type Demo struct {
 }
 
 func NewDemo() *Demo {
-	return &Demo{ds: []wsl.Distro{{Name: "Ubuntu", ID: "demo-ubuntu", State: wsl.Running, Version: 2, Default: true}, {Name: "Debian", ID: "demo-debian", State: wsl.Stopped, Version: 2}}}
+	return &Demo{ds: []wsl.Distro{
+		{Name: "archlinux", ID: "demo-arch", Path: `D:\linux\archlinux`, State: wsl.Running, Version: 2, Default: true},
+		{Name: "Ubuntu", ID: "demo-ubuntu", Path: `D:\linux\ubuntu`, State: wsl.Running, Version: 2},
+		{Name: "Debian", ID: "demo-debian", Path: `D:\linux\debian`, State: wsl.Stopped, Version: 2},
+	}}
 }
 func (d *Demo) List(ctx context.Context) ([]wsl.Distro, error) {
 	d.mu.Lock()
@@ -109,7 +113,38 @@ func (d *Demo) Capabilities(context.Context) (wsl.Capabilities, error) {
 	return wsl.Capabilities{DistributionID: true, Move: true, Resize: true, DefaultUser: true, Convert: true}, nil
 }
 func (d *Demo) Details(ctx context.Context, x wsl.Distro) (wsl.DetailInfo, error) {
-	return wsl.DetailInfo{ID: x.ID, Path: x.Path, WSLVersion: "演示模式 · 未查询真实系统"}, nil
+	info := wsl.DetailInfo{
+		ID:               x.ID,
+		Path:             x.Path,
+		VHDBytes:         15 * (1 << 30),
+		VHDKnown:         true,
+		VHDCapacity:      1024 * (1 << 30),
+		VHDCapacityKnown: true,
+		WSLVersion:       "WSL 版本: 3.0.5.0\n内核版本: 6.18.58.1-1\nWindows 版本: 10.0.22621.5335",
+	}
+	return info, nil
+}
+func (d *Demo) FetchFastfetch(ctx context.Context, x wsl.Distro) (wsl.FastfetchInfo, error) {
+	if x.State != wsl.Running {
+		return wsl.FastfetchInfo{}, errors.New("演示模式：未运行")
+	}
+	osName, osID, pkgs := "Ubuntu 24.04.1 LTS x86_64", "ubuntu", "842 (dpkg)"
+	if x.Name == "archlinux" {
+		osName, osID, pkgs = "Arch Linux x86_64", "arch", "614 (pacman)"
+	}
+	return wsl.FastfetchInfo{
+		User:     "suyu",
+		Host:     x.Name,
+		OS:       osName,
+		OSID:     osID,
+		Kernel:   "6.18.58.1-1-microsoft-standard-WSL2",
+		Uptime:   "2 hours, 14 mins",
+		Shell:    "zsh 5.9",
+		CPU:      "AMD Ryzen 7 7840HS (16) @ 5.14 GHz",
+		LocalIP:  "172.24.16.42",
+		Packages: pkgs,
+		Live:     true,
+	}, nil
 }
 func (d *Demo) SystemInfo(context.Context, wsl.Distro) (string, error) {
 	return "演示模式 · Linux 系统信息", nil

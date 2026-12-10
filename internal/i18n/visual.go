@@ -65,6 +65,16 @@ func init() {
 		"actions.pathHint": {"例如 D:\\Backups\\actions.json。导入会替换当前命令库。", "For example D:\\Backups\\actions.json. Import replaces the current library."},
 		"actions.path":     {"JSON 文件路径", "JSON file path"},
 		"task.summary":     {"%d 项任务 · %d 项进行中 · %d 项失败", "%d tasks · %d active · %d failed"},
+		"sidebar.toggle":   {"折叠或展开侧栏", "Toggle sidebar"},
+		"sidebar.tools":    {"工具", "TOOLS"},
+		"sidebar.running":  {"运行中环境", "RUNNING"},
+		"sidebar.stopped":  {"已停止环境", "STOPPED"},
+		"settings.search":  {"搜索设置…", "Search settings…"},
+		"settings.noMatch": {"没有匹配的设置项", "No matching settings"},
+		"settings.catGeneral": {"常规", "General"},
+		"settings.catTools":   {"外部工具", "Tools"},
+		"settings.versionTag": {"版本 0.1.0 · settings.json", "v0.1.0 · settings.json"},
+		"status.shortcuts": {"F5 刷新 · Ctrl+, 设置", "F5 Refresh · Ctrl+, Settings"},
 	}
 	for k, v := range entries {
 		messages[k] = v

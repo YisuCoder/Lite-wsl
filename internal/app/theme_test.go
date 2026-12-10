@@ -19,13 +19,13 @@ func pixel(t *testing.T, tt *ui.Tester, x, y int) ui.Color {
 
 func TestOneDarkProIsDefaultAndSystemFollowsAppearance(t *testing.T) {
 	a := previewApp(t)
-	if a.Settings.Theme != theme.Default || theme.Default != "one-dark-pro" {
+	if a.Settings.Theme != theme.Default || theme.Default != "dark" {
 		t.Fatalf("首次启动默认主题错误: %q", a.Settings.Theme)
 	}
 	// 固定主题不受系统浅色影响。
 	light := ui.NewTester(a.View, 1200, 840)
-	if got := pixel(t, light, 5, 5); got != ui.Hex("#21252b") {
-		t.Fatalf("One Dark Pro 侧栏颜色错误: %#v", got)
+	if got := pixel(t, light, 5, 5); got != ui.Hex(theme.Dark.Sidebar) {
+		t.Fatalf("Tern Dark 侧栏颜色错误: %#v", got)
 	}
 	// system 跟随 tester 的深浅外观。
 	a.Settings.Theme = "system"

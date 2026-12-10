@@ -23,8 +23,8 @@ func Valid(id string) bool {
 	return ok
 }
 
-// Default 是首次启动使用的主题。
-const Default = "one-dark-pro"
+// Default 是首次启动使用的主题（默认直接采用 Tern Dark 黑曜石暖琥珀配色）。
+const Default = "dark"
 
 // Normalize 把空值或未知主题回退为默认主题。
 func Normalize(id string) string {

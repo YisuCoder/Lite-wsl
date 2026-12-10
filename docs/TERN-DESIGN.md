@@ -1,5 +1,7 @@
 # 参考 Tern 的主题与界面设计
 
+> **最新主规范**：完整的 Tern 视觉、布局、动效与组件定稿规范已升级并固定至 [TERN-DESIGN-SYSTEM.md](./TERN-DESIGN-SYSTEM.md)（后续迭代以此文档为准）。本文件保留为早期主题研究与 6 套经典主题色值说明。
+
 > 最终范围（当前检查点）：只接入 6 套经典主题（One Dark Pro 默认、Catppuccin Mocha、Nord、Gruvbox Dark、Tokyo Night、Dracula），色值以 `docs/classic-themes.json` 为准。下文关于 84 套 omp 主题的描述是研究记录，不参与运行时；`docs/tern-themes.json` 仅作资料保留。
 
 日期：2026年12月09日。用户喜欢 Tern 的主题系统与界面质感，希望 Lite WSL 内置大量可参考主题，并模仿 Tern 的设计语言，而不是继续使用单薄的浅/深两套配色。

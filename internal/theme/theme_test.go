@@ -44,8 +44,8 @@ func TestOneDarkProUsesClassicBlueAccent(t *testing.T) {
 	if !ok || th.Accent != "#61afef" {
 		t.Fatalf("One Dark Pro 强调色应为经典蓝 #61afef: %+v", th)
 	}
-	if th.Appearance != "dark" || Default != "one-dark-pro" {
-		t.Fatalf("默认主题或外观错误: %+v", th)
+	if th.Appearance != "dark" || Default != "dark" {
+		t.Fatalf("默认主题或外观错误: %+v default=%s", th, Default)
 	}
 }
 

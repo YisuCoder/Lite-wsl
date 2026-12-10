@@ -54,6 +54,9 @@ type App struct {
 	// 下列状态仅控制视觉呈现，不改变业务任务与执行语义。
 	FilterIdx, BackupTab, SettingsTab           int
 	DetailOpen, ActionEditorOpen, TasksExpanded bool
+	SettingsOpen, SidebarCollapsed              bool
+	SettingsQuery                               string
+	SidebarRunningFolded, SidebarStoppedFolded  bool
 	DistroList                                  ui.ListState
 	ListIndex, DetailTab, VersionFilter         int
 	Loading                                     bool

@@ -32,9 +32,9 @@ fi
 echo "==> 构建 Windows 程序"
 LITE_WSL_OUT_DIR="$PWD/dist/candidate" bash scripts/build-windows.sh
 
-stage="$PWD/dist/installer"
-rm -rf "$stage"
-mkdir -p "$stage"
+# 暂存到 Windows 本地盘目录，避免 ISCC.exe 通过 \\wsl.localhost UNC 路径读取卡住。
+stage="$(mktemp -d "$install_dir/.lite-wsl-stage.XXXXXX")"
+trap 'rm -rf "$stage"' EXIT
 cp dist/candidate/lite-wsl.exe "$stage/lite-wsl.exe"
 cp assets/lite-wsl.ico "$stage/lite-wsl.ico"
 cp installer/lite-wsl.iss "$stage/lite-wsl.iss"
@@ -43,7 +43,7 @@ win_install_dir="$(wslpath -w "$install_dir")"
 sed -i "s#^DefaultDirName=.*#DefaultDirName=${win_install_dir//\\//}#; s#^OutputDir=.*#OutputDir=${win_install_dir//\\//}#" "$stage/lite-wsl.iss"
 
 echo "==> 编译安装包"
-"$iscc" /Qp "/DMyAppVersion=$version" "$(wslpath -w "$stage/lite-wsl.iss")"
+"$iscc" /Q "/DMyAppVersion=$version" "$(wslpath -w "$stage/lite-wsl.iss")"
 
 setup="$install_dir/LiteWSL-Setup-$version.exe"
 [ -f "$setup" ] || { echo "安装包未生成: $setup" >&2; exit 1; }

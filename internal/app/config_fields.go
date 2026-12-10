@@ -95,13 +95,17 @@ func (a *App) configNetworkMode(c *ui.Context) {
 	if value == "" {
 		value = "nat"
 	}
-	ui.Column(c).Gap(6).Children(func() {
-		ui.Text(c, a.t("conf.network")).FontSize(metaSize).FontWeight(500).TextColor(d.Text)
-		btn := ui.ButtonBase(c).Label(value).Height(controlHeight).Padding(0, 12).Gap(8).Radius(controlRadius).
-			Background(d.ControlBg).Border(1, d.Border).FontSize(bodySize).TextColor(d.Text)
+	ui.Column(c).Gap(5).Children(func() {
+		ui.Text(c, a.t("conf.network")).FontSize(metaSize).FontWeight(500).TextColor(d.Text2)
+		btn := ui.ButtonBase(c).Label(value).Height(controlHeight).Padding(0, 10).Gap(8).Radius(controlRadius).
+			FontSize(bodySize).TextColor(d.Text)
+		bg, bd := d.FieldBg, d.Line2
 		if btn.Hovered() {
-			btn.Background(d.HoverSurface).Border(1, d.BorderStrong)
+			bg, bd = d.HoverSurface, d.Line3
 		}
+		btn.Background(hoverColor(btn, "nm-bg", bg, btn.Hovered())).
+			Border(1, hoverColor(btn, "nm-bd", bd, btn.Hovered()))
+		applyPressScale(btn)
 		btn.Children(func() {
 			ui.Text(c, value).Grow(1).SingleLine()
 			ui.Icon(c, icons["chevron-down"]).FontSize(iconXs).TextColor(d.Muted)
@@ -155,21 +159,20 @@ func (a *App) configBool(c *ui.Context, label, hint, section, key string) {
 	}
 	value, _ := doc.Get(section, key)
 	enabled := value == "true"
-	ui.Column(c).Gap(4).Children(func() {
-		if ui.Checkbox(c, &enabled, label).Changed() {
-			next := "false"
-			if enabled {
-				next = "true"
-			}
-			text, e := config.UpdateField(a.ConfText, section, key, next)
-			if e != nil {
-				a.ConfErr = e.Error()
-			} else {
-				a.ConfText = text
-			}
-		}
-		if hint != "" {
-			ui.Text(c, hint).FontSize(captionSize).TextColor(design(c).Muted)
-		}
+	before := enabled
+	settingRow(c, label, hint, func() {
+		ternSwitch(c, "conf-"+section+"-"+key, label, &enabled)
 	})
+	if enabled != before {
+		next := "false"
+		if enabled {
+			next = "true"
+		}
+		text, e := config.UpdateField(a.ConfText, section, key, next)
+		if e != nil {
+			a.ConfErr = e.Error()
+		} else {
+			a.ConfText = text
+		}
+	}
 }

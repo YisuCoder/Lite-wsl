@@ -101,6 +101,6 @@ func (a *App) configureDesign(c *ui.Context) {
 	base.Success, base.Danger, base.Warning, base.Focus = d.Success, d.Danger, d.Warning, d.Accent
 	base.Selection = d.Selection
 	base.FontSize, base.Radius, base.Spacing = bodySize, controlRadius, 4
-	base.Font = "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Noto Sans CJK SC, sans-serif"
+	base.Font = uiFont
 	c.SetTheme(base)
 }
