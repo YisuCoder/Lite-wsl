@@ -25,8 +25,7 @@ func (a *App) settingsDirty() bool {
 		a.SettingsPoll != a.SettingsBaselinePoll
 }
 
-// viewSettingsModal 1:1 复刻 Tern 视频 00:12–00:20 的居中毛玻璃双栏设置弹窗：
-// glass.Blur(24) + 半透明黑曜石/浅灰质感 + 1px 精致边框 + 340ms 上浮入场 / 140ms 快离场。
+// viewSettingsModal 使用双栏设置窗，保留工作台上下文。
 func (a *App) viewSettingsModal(c *ui.Context) {
 	open := a.SettingsOpen
 	ui.DialogBase(c.Key("settings-modal"), &open, func(backdrop, p ui.Element) {
@@ -71,7 +70,17 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 	d := design(c)
 	a.ensureSettingsBaseline()
 	width, _ := c.Size()
-	compactNav := width < 760
+	availableWidth := width
+	if isModal {
+		availableWidth = min(float32(780), width*0.92)
+	} else if width >= workbenchBreakpoint && !a.SidebarCollapsed {
+		availableWidth -= sidebarWidth
+	}
+	compactNav := availableWidth < 700
+	themeColumns := 3
+	if compactNav {
+		themeColumns = 2
+	}
 	pathInputWidth := float32(236)
 	if !isModal && width >= 1100 {
 		pathInputWidth = 290
@@ -88,7 +97,7 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 
 	ui.Row(c).Fill().MinHeight(0).Background(rightBg).AlignItems(ui.Stretch).Children(func() {
 		// 左栏：Tern 设置导航 + 实时搜索框 + 底部版本与 settings.json 标识。
-		navW := float32(194)
+		navW := float32(184)
 		if compactNav {
 			navW = 152
 		}
@@ -105,6 +114,9 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 				ui.Icon(c, icons["search"]).FontSize(iconXs).TextColor(d.Text3).Shrink(0)
 				inp := ui.TextInputBase(c.Key("settings-search"), &a.SettingsQuery).Grow(1).MinWidth(0).
 					FontSize(bodySize).Label(a.t("settings.search")).Placeholder(a.t("settings.search"))
+				if a.SettingsOpen && c.Shortcut(ui.Cmd, ui.KeyK) {
+					inp.Focus()
+				}
 				if inp.Focused() {
 					sbox.Border(1, d.Accent)
 				}
@@ -128,14 +140,14 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 					label string
 				}
 				cats := []catItem{
-					{0, "sliders", a.t("settings.general")},
+					{0, "sliders", a.t("settings.catGeneral")},
 					{2, "palette", a.t("settings.appearance")},
-					{3, "wrench", a.t("settings.catTools")},
+					{3, "wrench", a.t("settings.launchers")},
 					{1, "globe", a.t("settings.global")},
 				}
 				for _, cat := range cats {
 					active := a.SettingsTab == cat.tab
-					btn := ui.ButtonBase(c.Key("settings-cat-" + cat.icon)).Label(cat.label).
+					btn := ui.ButtonBase(c.Key("settings-cat-"+cat.icon)).Label(cat.label).
 						Height(navItemHeight).FillWidth().Radius(controlRadius).Padding(0, 8).Gap(7).
 						Justify(ui.Start).AlignItems(ui.Center).AccessSelected(active)
 					bg, fg := ui.Transparent, d.Text3
@@ -158,6 +170,7 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 						}
 					}).OnClick(func() {
 						a.SettingsTab = cat.tab
+						a.SettingsQuery = ""
 						a.invalidate()
 					})
 				}
@@ -168,9 +181,9 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 				FontSize(10).TextColor(d.Text4).Padding(2, 4).SingleLine()
 		})
 
-		// 右栏：Tern prefs.css / pf-doc 杂志留白排版（无生硬 40px 顶部横线，直接 22px 紧凑字距大标题 + 右上角轻关按钮）。
+		// 右栏保留固定标题和关闭入口，内容与底部操作分开滚动。
 		ui.Column(c).Grow(1).MinWidth(0).FillHeight().Children(func() {
-			sectionTitle := a.t("settings.general")
+			sectionTitle := a.t("settings.catGeneral")
 			switch a.SettingsTab {
 			case 1:
 				sectionTitle = a.t("settings.global")
@@ -180,17 +193,17 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 				sectionTitle = a.t("settings.launchers")
 			}
 
-			ui.Scroll(c.Key("settings-scroll")).Grow(1).Children(func() {
-				ui.Column(c).FillWidth().Padding(22, 26, 24, 26).Gap(18).Children(func() {
-					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-						ui.Text(c, sectionTitle).FontSize(heroTitleSize).FontWeight(600).LetterSpacing(titleTrack).Grow(1).MinWidth(0).SingleLine()
-						if isModal {
-							iconButton(c.Key("settings-close"), a.t("common.close"), "close").OnClick(func() {
-								a.CloseSettings()
-								a.invalidate()
-							})
-						}
+			ui.Row(c).Shrink(0).FillWidth().Padding(14, 22).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, sectionTitle).FontSize(sectionSize).FontWeight(600).LetterSpacing(titleTrack).Grow(1).MinWidth(0).SingleLine()
+				if isModal {
+					iconButton(c.Key("settings-close"), a.t("common.close"), "close").OnClick(func() {
+						a.CloseSettings()
+						a.invalidate()
 					})
+				}
+			})
+			ui.Scroll(c.Key("settings-scroll")).Grow(1).Children(func() {
+				ui.Column(c).FillWidth().Padding(4, 22, 24, 22).Gap(16).Children(func() {
 					notice(c, a.Toast, false)
 					searching := strings.TrimSpace(a.SettingsQuery) != ""
 
@@ -200,17 +213,26 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 					}
 
 					matched := 0
-					showAppearance := searching || a.SettingsTab == 0 || a.SettingsTab == 2
+					showAppearance := searching || a.SettingsTab == 2
 					showGeneral := searching || a.SettingsTab == 0
-					showTools := searching || a.SettingsTab == 0 || a.SettingsTab == 3
+					showTools := searching || a.SettingsTab == 3
 					showGlobalInSearch := searching
 
 					if showAppearance && a.settingsMatchesQuery(
 						a.t("settings.appearance"), a.t("settings.mode"), a.t("theme.classic"),
-						a.t("common.language"), "theme", "light", "dark", "tern", "one dark", "nord", "dracula", "tokyo", "gruvbox", "catppuccin", "english", "中文",
+						"theme", "light", "dark", "tern", "one dark", "nord", "dracula", "tokyo", "gruvbox", "catppuccin",
 					) {
 						matched++
-						a.viewSettingsAppearanceSection(c, showGeneral)
+						a.viewSettingsAppearanceSection(c, themeColumns)
+					}
+
+					if showGeneral && a.settingsMatchesQuery(a.t("common.language"), a.t("settings.languageHint"), "language", "english", "中文") {
+						matched++
+						settingGroup(c).Children(func() {
+							settingRow(c, a.t("common.language"), a.t("settings.languageHint"), func() {
+								tabsChanged(c, "language", &a.LangIdx, func(i int) { a.SetLanguage(i); a.invalidate() }, "中文", "English")
+							})
+						})
 					}
 
 					if showGeneral && a.settingsMatchesQuery(
@@ -239,7 +261,6 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 					) {
 						matched++
 						ui.Column(c).FillWidth().Gap(6).Children(func() {
-							settingGroupLabel(c, a.t("settings.launchers"))
 							settingGroup(c).Children(func() {
 								settingRow(c, a.t("settings.terminalLabel"), a.t("settings.terminalHint"), func() {
 									compactInput(c, "terminal", a.t("settings.terminalLabel"), &a.Settings.TerminalCommand, pathInputWidth)
@@ -273,10 +294,9 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 	})
 }
 
-func (a *App) viewSettingsAppearanceSection(c *ui.Context, includeLanguage bool) {
+func (a *App) viewSettingsAppearanceSection(c *ui.Context, columns int) {
 	d := design(c)
 	ui.Column(c).FillWidth().Gap(6).Children(func() {
-		settingGroupLabel(c, a.t("settings.appearance"))
 		settingGroup(c).Children(func() {
 			settingRow(c, a.t("settings.mode"), a.t("settings.modeHint"), func() {
 				ui.Row(c.Key("appearance-mode")).Height(controlHeight).Gap(2).Padding(2).Radius(controlRadius).
@@ -315,7 +335,7 @@ func (a *App) viewSettingsAppearanceSection(c *ui.Context, includeLanguage bool)
 
 			insetSeparator(c)
 
-			// 1:1 复刻 Tern 视频 00:14：4 列超紧凑主题色点卡片（内置 Tern Dark/Light + 6 套经典主题 = 4×2 网格）。
+			// 主题卡按可用空间排为两列或三列，并提供完整名称提示。
 			ui.Column(c).FillWidth().Padding(11, 14).Gap(9).Children(func() {
 				ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Baseline).Children(func() {
 					ui.Text(c, a.t("theme.classic")).FontSize(bodySize).FontWeight(500)
@@ -336,11 +356,11 @@ func (a *App) viewSettingsAppearanceSection(c *ui.Context, includeLanguage bool)
 						swatches = append(swatches, swatchItem{id: t.ID, name: t.Name, th: t, dark: t.Appearance == "dark"})
 					}
 				}
-				ui.Grid(c).Key("classic-themes").Columns(4).Gap(7).Children(func() {
+				ui.Grid(c).Key("classic-themes").Columns(columns).Gap(8).Children(func() {
 					for _, sw := range swatches {
 						thumb := tokensFor(sw.th, sw.dark)
 						selected := a.Settings.Theme == sw.id
-						card := ui.ButtonBase(c.Key("swatch-" + sw.id)).Label(sw.name).Column().AlignItems(ui.Stretch).Justify(ui.Start).
+						card := ui.ButtonBase(c.Key("swatch-"+sw.id)).Label(sw.name).Tooltip(sw.name).Column().AlignItems(ui.Stretch).Justify(ui.Start).
 							Gap(6).Padding(8, 9).Radius(rowRadius).Background(thumb.Canvas).AccessSelected(selected)
 						bd := thumb.Line2
 						bdW := float32(1)
@@ -365,11 +385,7 @@ func (a *App) viewSettingsAppearanceSection(c *ui.Context, includeLanguage bool)
 									ui.Box(c).Size(6, 6).Radius(3).Background(dot).Shrink(0)
 								}
 							})
-							tag := "Dark"
-							if !thumb.Dark {
-								tag = "Light"
-							}
-							ui.Text(c, tag).FontSize(10).TextColor(thumb.Text3).SingleLine()
+
 						}).OnClick(func() {
 							a.SetThemeID(sw.id)
 							a.SettingsBaseline.Theme = a.Settings.Theme
@@ -379,12 +395,6 @@ func (a *App) viewSettingsAppearanceSection(c *ui.Context, includeLanguage bool)
 				})
 			})
 
-			if includeLanguage {
-				insetSeparator(c)
-				settingRow(c, a.t("common.language"), a.t("settings.languageHint"), func() {
-					tabsChanged(c, "language", &a.LangIdx, func(i int) { a.SetLanguage(i); a.invalidate() }, "中文", "English")
-				})
-			}
 		})
 	})
 }
@@ -463,13 +473,15 @@ func (a *App) viewSettingsStickyBar(c *ui.Context, isModal bool) {
 				a.invalidate()
 			})
 		}
-		actionButton(c, a.t("settings.save"), "check", primary).OnClick(func() {
-			a.SaveSettings()
-			if a.SettingsErr == "" {
-				a.SettingsBaseline = a.Settings
-				a.SettingsBaselinePoll = a.SettingsPoll
-			}
-			a.invalidate()
-		})
+		if dirty {
+			actionButton(c, a.t("settings.save"), "check", primary).OnClick(func() {
+				a.SaveSettings()
+				if a.SettingsErr == "" {
+					a.SettingsBaseline = a.Settings
+					a.SettingsBaselinePoll = a.SettingsPoll
+				}
+				a.invalidate()
+			})
+		}
 	})
 }

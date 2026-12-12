@@ -48,14 +48,14 @@ func TestTitleBarBrandAndNativeButtonReservation(t *testing.T) {
 				if !ok || drag.Bounds.X+drag.Bounds.W > nativeLeft || drag.Bounds.Y < 0 || drag.Bounds.Y+drag.Bounds.H > applicationTitleBarHeight {
 					t.Fatalf("拖动区越界或侵占原生按钮区: %+v", drag.Bounds)
 				}
-				// 控制顶栏主操作按钮在标题栏下方清晰可达。
+				// 全局入口集成在标题栏内，同时避开原生窗口三键。
 				for _, key := range []string{"common.refresh", "header.import", "header.install", "nav.settings"} {
 					label := a.t(key)
 					node, ok := tt.Access(label)
 					if !ok {
 						t.Fatalf("缺少控制顶栏按钮 %s", label)
 					}
-					if node.Bounds.Y < applicationTitleBarHeight || node.Bounds.X+node.Bounds.W > float32(width) {
+					if node.Bounds.Y < 0 || node.Bounds.Y+node.Bounds.H > applicationTitleBarHeight || node.Bounds.X+node.Bounds.W > nativeLeft {
 						t.Fatalf("控制顶栏按钮位置异常：%s %+v", label, node.Bounds)
 					}
 				}

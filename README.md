@@ -3,6 +3,12 @@
 基于 Go + [MyGo](https://github.com/egoist/mygo) Native UI 的 Windows WSL 管理器，不使用 WebView2 页面。
 界面与业务全部在 Go 内完成，窗口内容为 `mygo.WindowOptions.Content = ui.View(...)`。
 
+## 下载 v0.1.0
+
+从 [GitHub Releases](https://github.com/11ximi/Lite-wsl/releases/tag/v0.1.0) 下载 Windows x64 安装包，或解压便携版后运行 `lite-wsl.exe`。程序使用本机 WSL；首版不支持 Windows ARM64。
+
+安装包默认安装到 `D:\YiXiMi`，也可在安装向导中选择其他目录。升级前请从托盘退出旧版。便携版、安装目录均附带授权文本；校验值见发行页的 `SHA256SUMS.txt`。完整功能和验证边界见 [v0.1.0 发行说明](docs/releases/v0.1.0.md)。
+
 ## 功能（首版）
 
 - 发行版列表、搜索、状态、默认标记；启动、停止、重启、设为默认、注销、全局 `wsl --shutdown`。
@@ -45,7 +51,24 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags mygo_nowebview \
 
 WSL 中默认写入 `/mnt/d/YiXiMi`；该目录不可用时脚本回退到 `dist/`。
 
-大功能更新后，在 WSL 中执行以下命令生成安装包并安装新版（需要 Windows 已安装 Inno Setup 6）：
+大功能更新后，在 WSL 中执行以下命令生成安装包并安装新版。本机没有 Inno Setup 时可用 NSIS 版本，行为一致（构建 → 打包 → 静默安装 → 校验哈希）：
+
+```bash
+bash scripts/build-installer-nsis.sh
+```
+
+NSIS 版安装包位于 `D:\YiXiMi\LiteWSL-Setup-<版本号>.exe`，安装目录同样是 `D:\YiXiMi`，会创建开始菜单、桌面快捷方式与卸载项，并在安装后校验已安装程序与候选构建一致。目标 exe 正在运行时安装会中止，不结束你的进程。可用 `MAKENSIS_EXE` 指定 Windows NSIS 编译器；未指定时自动检查常见安装目录。
+
+只构建发行包、不改动已安装程序：
+
+```bash
+LITE_WSL_INSTALL=0 LITE_WSL_PACKAGE_DIR=/mnt/d/YiXiMi/release \
+  bash scripts/build-installer-nsis.sh
+```
+
+`LITE_WSL_INSTALL_DIR` 控制默认安装目标，`LITE_WSL_PACKAGE_DIR` 控制安装包输出位置。
+
+Inno Setup 版本（需要 Windows 已安装 Inno Setup 6）：
 
 ```bash
 bash scripts/build-installer.sh
@@ -89,7 +112,6 @@ internal/app            状态、页面、确认流、轮询、托盘、演示�
 
 ## 授权说明
 
-原参考项目 `/home/suyu/wsl-ui` 的 `LICENSE` 为 GPL-3.0，而 `src-tauri/Cargo.toml` 标注 `BUSL-1.1`，二者冲突。
-本仓库未复制其品牌、图标或前端资产，仅参考行为并以 Go 重写；当前附带 GPL-3.0 文本，**发布前必须核实上游授权冲突与适用义务**，见 `NOTICE` 与 `docs/MIGRATION.md`。
+Lite WSL 按本仓库的 [GPL v3](LICENSE) 发布，源码与对应版本标签一同提供。MyGo 使用 MIT，其他构建依赖保留各自授权；发行包与安装目录包含 [第三方授权全文](THIRD_PARTY_NOTICES.txt)。
 
-MyGo 及其依赖遵循各自授权。
+行为参考项目在所记录提交中存在 GPL-3.0 与 BUSL-1.1 元数据不一致，已重新核实并保留记录；本发行包使用 Go 依赖构建，不打包该项目的 Rust/TypeScript 源码、品牌、图标或前端资产。详见 [NOTICE](NOTICE) 和 [迁移说明](docs/MIGRATION.md)。

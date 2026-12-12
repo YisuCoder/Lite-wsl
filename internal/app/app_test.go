@@ -297,7 +297,7 @@ func TestShutdownConfirmAndStopConfirm(t *testing.T) {
 		t.Fatal("取消后仍关闭 WSL")
 	}
 	click(t, tt, "Ubuntu")
-	click(t, tt, "停止")
+	click(t, tt, "停止 Ubuntu")
 	click(t, tt, "确认")
 	if got := fb.callsOf("lifecycle:stop"); len(got) != 1 {
 		t.Fatalf("停止未执行: %+v", got)

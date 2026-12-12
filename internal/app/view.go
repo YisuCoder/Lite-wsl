@@ -23,6 +23,7 @@ func (a *App) CloseSettings() {
 func (a *App) View(c *ui.Context) {
 	a.configureDesign(c)
 	d := design(c)
+	width, _ := c.Size()
 
 	// 全局快捷键。
 	if c.Shortcut(0, ui.KeyF5) || c.Shortcut(ui.Cmd, ui.KeyR) {
@@ -46,63 +47,63 @@ func (a *App) View(c *ui.Context) {
 			a.ActionEditorOpen = false
 		case a.SettingsOpen:
 			a.CloseSettings()
-		case a.DetailOpen:
+		case a.DetailOpen && width < workbenchBreakpoint:
 			a.DetailOpen = false
 		case a.Query != "":
 			a.Query = ""
 		}
 		a.invalidate()
 	}
-	if a.Page == "distros" && !a.SettingsOpen && !a.DetailOpen && a.Confirm == nil && !a.ActionEditorOpen {
-		if c.Shortcut(0, ui.KeyDown) {
-			a.stepDistroSelection(1)
-		} else if c.Shortcut(0, ui.KeyUp) {
-			a.stepDistroSelection(-1)
-		}
+
+	pad := pagePadFor(width)
+	blocked := a.SettingsOpen || a.Confirm != nil || a.ActionEditorOpen
+	if !blocked && c.Shortcut(ui.Cmd, ui.KeyB) {
+		a.SidebarCollapsed = !a.SidebarCollapsed
+	}
+	if !blocked && (c.Shortcut(ui.Cmd, ui.KeyK) || (!c.FocusTakesText() && c.Shortcut(0, ui.KeySlash))) {
+		a.Page = "distros"
+		a.SidebarCollapsed = false
+		a.DetailOpen = false
+		a.FocusDistroSearch = true
+	}
+	if a.Page == "distros" {
+		a.syncDistroSelection()
 	}
 
-	width, _ := c.Size()
-	pad := pagePadFor(width)
-
-	// 无侧边栏的 WSL 控制中心布局：
-	// 36px 原生标题栏 + 60px 命令控制顶栏 + 全宽主画布（发行版卡片网格或功能页）+ 28px 总览状态栏。
 	ui.Column(c).Fill().Background(d.Canvas).Children(func() {
 		a.viewApplicationTitleBar(c)
-		a.viewCommandDeck(c)
-
-		ui.Column(c).Grow(1).FillWidth().MinHeight(0).Background(d.Canvas).Children(func() {
-			switch a.Page {
-			case "distros":
-				a.viewDistros(c)
-			case "settings":
-				a.viewSettingsEmbedded(c)
-			default:
-				ui.Scroll(c.Key("page-scroll-" + a.Page)).Grow(1).Children(func() {
-					ui.Column(c).FillWidth().Padding(18, pad, pad, pad).Gap(16).Children(func() {
-						notice(c, a.Toast, false)
-						switch a.Page {
-						case "install":
-							a.viewInstall(c)
-						case "backup":
-							a.viewBackup(c)
-						case "actions":
-							a.viewActions(c)
-						case "activity":
-							a.viewActivity(c)
-						}
-					})
-				})
+		ui.Row(c).Grow(1).FillWidth().MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			if width >= workbenchBreakpoint && !a.SidebarCollapsed {
+				a.viewDistroDirectory(c, false)
 			}
+			ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Background(d.Canvas).Children(func() {
+				switch a.Page {
+				case "distros":
+					a.viewDistros(c)
+				case "settings":
+					a.viewSettingsEmbedded(c)
+				default:
+					ui.Scroll(c.Key("page-scroll-" + a.Page)).Grow(1).Children(func() {
+						ui.Column(c).FillWidth().Padding(18, pad, pad, pad).Gap(16).Children(func() {
+							notice(c, a.Toast, false)
+							switch a.Page {
+							case "install":
+								a.viewInstall(c)
+							case "backup":
+								a.viewBackup(c)
+							case "actions":
+								a.viewActions(c)
+							case "activity":
+								a.viewActivity(c)
+							}
+						})
+					})
+				}
+			})
 		})
-
 		a.viewTasks(c)
 	})
 
-	if a.DetailOpen && a.Page == "distros" {
-		if x, ok := a.SelectedDistro(); ok {
-			a.viewDetailModal(c, x)
-		}
-	}
 	if a.SettingsOpen {
 		a.viewSettingsModal(c)
 	}
@@ -111,153 +112,7 @@ func (a *App) View(c *ui.Context) {
 	}
 }
 
-// ternDeckButton 严格遵循 Tern 色彩克制与动效规范：
-// 日常按钮统一使用黑曜石中性发丝线表面（0ms 移入 / 150ms 移出 + 0.97 微按压），
-// 仅危险按钮在悬停时浮现柔和语义红，杜绝霓虹彩色框轰炸。
-func ternDeckButton(c *ui.Context, key, label, icon string, dangerHover bool) ui.Element {
-	d := design(c)
-	e := ui.ButtonBase(c.Key(key)).Label(label).Height(30).Padding(0, 12).Gap(6).Radius(7).FontSize(bodySize)
-	bg, bd, fg := d.Surface, d.Line2, d.Text2
-	if dangerHover {
-		if e.Hovered() {
-			bg, bd, fg = d.DangerSoft, mix(d.DangerSoft, d.Danger, 0.45), d.Danger
-		}
-		if e.Pressed() {
-			bg, bd, fg = mix(d.DangerSoft, d.Danger, 0.16), d.Danger, d.Danger
-		}
-	} else {
-		if e.Hovered() {
-			bg, bd, fg = d.HoverSurface, d.Line3, d.Text
-		}
-		if e.Pressed() {
-			bg, bd, fg = d.PressedSurface, d.Line3, d.Text
-		}
-	}
-	instant := e.Hovered() || e.Pressed()
-	e.Background(hoverColor(e, "tdb-bg", bg, instant)).
-		Border(1, hoverColor(e, "tdb-bd", bd, instant)).
-		TextColor(hoverColor(e, "tdb-fg", fg, instant))
-	applyPressScale(e)
-	e.Children(func() {
-		if icon != "" {
-			ico := ui.Icon(c, icons[icon]).FontSize(iconSm)
-			if dangerHover && !e.Hovered() && !e.Pressed() {
-				ico.TextColor(d.Text3)
-			}
-		}
-		ui.Text(c, label).FontWeight(500).SingleLine()
-	})
-	return e
-}
-
-// viewCommandDeck 采用无重复品牌标题的极简控制顶栏：
-// 左侧清晰页面标题（与子页返回入口）+ 低饱和 WSL/内核版本读数；右侧唯一暖琥珀主 CTA + 中性操作与扁平图标。
-func (a *App) viewCommandDeck(c *ui.Context) {
-	d := design(c)
-	width, _ := c.Size()
-	compact := width < 960
-	pad := pagePadFor(width)
-	wslVer, kernelVer, _ := parseWSLVersionSummary(a.DetailInfo.WSLVersion)
-
-	ui.Row(c.Key("command-deck")).Shrink(0).FillWidth().Padding(12, pad).Gap(12).Wrap().
-		Justify(ui.SpaceBetween).AlignItems(ui.Center).
-		Background(d.Canvas).BorderWidth(0, 0, 1, 0).BorderColor(d.Line1).Children(func() {
-		// 左侧：页面主标题（点击返回发行版总览）+ 低饱和 WSL/内核版本胶囊。
-		ui.Row(c).Gap(12).AlignItems(ui.Center).Children(func() {
-			brandBtn := ui.ButtonBase(c.Key("nav-distros")).Label(a.t("nav.distros")).Gap(8).Padding(3, 6).Radius(7).AlignItems(ui.Center)
-			if brandBtn.Hovered() {
-				brandBtn.Background(d.HoverSurface)
-			}
-			brandBtn.Children(func() {
-				if a.Page != "distros" {
-					ui.Icon(c, icons["arrow-left"]).FontSize(iconSm).TextColor(d.Text3)
-				}
-				title := a.t("page.distros")
-				switch a.Page {
-				case "install":
-					title = a.t("page.install")
-				case "backup":
-					title = a.t("page.backup")
-				case "actions":
-					title = a.t("page.actions")
-				case "activity":
-					title = a.t("page.activity")
-				case "settings":
-					title = a.t("page.settings")
-				}
-				ui.Text(c, title).FontSize(17).FontWeight(600).TextColor(d.Text).SingleLine()
-				if a.Page == "distros" {
-					ui.Text(c, fmt.Sprintf("%d", len(a.Distros))).Font(monoFont).FontSize(11.5).FontWeight(500).
-						FontFeatures("tnum").Padding(1, 7).Radius(pillRadius).
-						Background(d.Surface).Border(1, d.Line1).TextColor(d.Text3).SingleLine()
-				}
-			}).OnClick(func() {
-				a.SettingsOpen = false
-				a.Page = "distros"
-				a.invalidate()
-			})
-
-			// WSL 版本/内核信息胶囊（Tern 极简内陷发丝线样式）。
-			if !compact && (wslVer != "" || kernelVer != "") {
-				ui.Row(c).Padding(5, 11).Gap(10).Radius(pillRadius).Background(d.Sidebar).Border(1, d.Line1).AlignItems(ui.Center).Shrink(0).Children(func() {
-					if wslVer != "" {
-						ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-							ui.Box(c).Size(6, 6).Radius(3).Background(d.Success).Shrink(0)
-							ui.Text(c, "WSL").Font(monoFont).FontSize(11).TextColor(d.Text4).SingleLine()
-							ui.Text(c, wslVer).Font(monoFont).FontSize(11.5).FontWeight(500).TextColor(d.Text2).SingleLine()
-						})
-					}
-					if wslVer != "" && kernelVer != "" {
-						ui.Box(c).Size(1, 10).Background(d.Line1).Shrink(0)
-					}
-					if kernelVer != "" {
-						ui.Row(c).Gap(5).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, "KER").Font(monoFont).FontSize(11).TextColor(d.Text4).SingleLine()
-							ui.Text(c, kernelVer).Font(monoFont).FontSize(11.5).TextColor(d.Text3).SingleLine()
-						})
-					}
-				})
-			}
-		})
-
-		// 右侧动作区：唯一暖琥珀主 CTA（安装发行版）+ Tern 中性发丝线按钮（导入/刷新/关闭 WSL）+ 扁平图标按钮。
-		ui.Row(c).Gap(7).Wrap().AlignItems(ui.Center).Children(func() {
-			actionButton(c.Key("nav-install"), a.t("header.install"), "plus", primary).Height(30).Padding(0, 12).Radius(7).
-				OnClick(func() { a.SettingsOpen = false; a.Page = "install"; a.invalidate() })
-
-			ternDeckButton(c, "nav-backup", a.t("header.import"), "backup", false).
-				OnClick(func() { a.SettingsOpen = false; a.Page = "backup"; a.BackupTab = 0; a.invalidate() })
-
-			ternDeckButton(c, "deck-refresh", a.t("common.refresh"), "refresh", false).
-				OnClick(func() { a.Refresh(); a.invalidate() })
-
-			ternDeckButton(c, "deck-shutdown", a.t("distro.shutdown"), "power", true).
-				OnClick(func() { a.AskLifecycle("shutdown", wsl.Distro{}) })
-
-			ui.Box(c).Size(1, 16).Margin(0, 2).Background(d.Line1).Shrink(0)
-
-			// 扁平无边框 Tern 工具图标：自定义动作、任务活动、毛玻璃设置。
-			actBtn := iconButton(c.Key("nav-actions"), a.t("nav.actions"), "actions").Size(30, 30).Radius(7)
-			if a.Page == "actions" {
-				actBtn.Background(d.AccentSoft).TextColor(d.Accent)
-			}
-			actBtn.OnClick(func() { a.SettingsOpen = false; a.Page = "actions"; a.invalidate() })
-
-			taskNav := iconButton(c.Key("nav-activity"), a.t("nav.activity"), "load").Size(30, 30).Radius(7)
-			if a.Page == "activity" {
-				taskNav.Background(d.AccentSoft).TextColor(d.Accent)
-			}
-			taskNav.OnClick(func() { a.SettingsOpen = false; a.Page = "activity"; a.invalidate() })
-
-			gearBtn := iconButton(c.Key("nav-settings"), a.t("nav.settings"), "settings").Size(30, 30).Radius(7)
-			if a.SettingsOpen || a.Page == "settings" {
-				gearBtn.Background(d.AccentSoft).TextColor(d.Accent)
-			}
-			gearBtn.OnClick(func() { a.OpenSettings(); a.invalidate() })
-		})
-	})
-}
-
+// isDangerConfirm 标识需要使用危险样式的确认操作。
 func isDangerConfirm(kind string) bool {
 	switch kind {
 	case "unregister", "shutdown", "stop", "restart", "clearglobal", "clearconf", "actiondelete":
@@ -375,6 +230,7 @@ func (a *App) viewTasks(c *ui.Context) {
 		return
 	}
 	d := design(c)
+	width, _ := c.Size()
 	list := a.Tasks.Snapshot()
 	active, failed := 0, 0
 	for _, t := range list {
@@ -414,7 +270,7 @@ func (a *App) viewTasks(c *ui.Context) {
 			statusTxt = a.t("status.wslMissing")
 		}
 		ui.Box(c).Size(7, 7).Radius(4).Background(dotColor).Shrink(0)
-		if wslVer != "" {
+		if wslVer != "" && !a.Demo {
 			ui.Text(c, "WSL "+wslVer).Font(monoFont).FontSize(metaSize).TextColor(d.Text2).SingleLine().Shrink(0)
 		} else {
 			ui.Text(c, statusTxt).FontSize(metaSize).TextColor(d.Text2).SingleLine().Shrink(0)
@@ -422,11 +278,11 @@ func (a *App) viewTasks(c *ui.Context) {
 		ui.Box(c).Size(1, 11).Background(d.Line1).Shrink(0)
 		ui.Text(c, a.t("status.count", len(a.Distros), runningCount)).FontSize(metaSize).FontFeatures("tnum").TextColor(d.Text3).SingleLine().Shrink(0)
 		filtering := a.Query != "" || a.FilterIdx != 0 || a.VersionFilter != 0
-		if defaultName != "" && !filtering {
+		if defaultName != "" && !filtering && width >= workbenchBreakpoint {
 			ui.Box(c).Size(1, 11).Background(d.Line1).Shrink(0)
 			ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.Text(c, a.t("distro.default")).FontSize(metaSize).TextColor(d.Text4).SingleLine()
-				ui.Text(c, defaultName).FontSize(metaSize).FontWeight(500).TextColor(d.Accent).SingleLine()
+				ui.Text(c, defaultName).MaxWidth(160).Tooltip(defaultName).FontSize(metaSize).FontWeight(500).TextColor(d.Accent).SingleLine()
 			})
 		}
 
@@ -434,6 +290,9 @@ func (a *App) viewTasks(c *ui.Context) {
 			ui.Box(c).Size(1, 11).Background(d.Line2).Shrink(0)
 			last := list[len(list)-1]
 			value := last.Title + " · " + a.stateText(last.State)
+			if last.Stage != "" {
+				value += " · " + last.Stage
+			}
 			if last.Err != "" {
 				value += " · " + last.Err
 			}
@@ -472,14 +331,12 @@ func (a *App) viewTasks(c *ui.Context) {
 			ui.Text(c, a.t("status.tasks")+fmt.Sprintf(" %d / %d", active, failed)).SingleLine().FontFeatures("tnum")
 		}).OnClick(func() { a.SettingsOpen = false; a.Page = "activity" })
 
-		stateDot, stateTxt := d.Text4, a.t("distro.stopped")
-		if runningCount > 0 {
-			stateDot, stateTxt = d.Success, a.t("distro.running")
+		shortcut := a.t("status.shortcuts")
+		if width < workbenchBreakpoint {
+			shortcut = "F5 · Ctrl+,"
 		}
-		ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(stateDot).Shrink(0)
-			ui.Text(c, stateTxt).FontSize(metaSize).TextColor(stateDot).SingleLine()
-		})
+		ui.Text(c, shortcut).FontSize(captionSize).TextColor(d.Text3).SingleLine().Shrink(0)
+
 	})
 }
 
@@ -566,26 +423,25 @@ func (a *App) stateLabel(s string) string {
 }
 
 func (a *App) stepDistroSelection(delta int) {
-	indices := a.filteredDistros()
-	if len(indices) == 0 {
+	rows := a.directoryRows()
+	var positions []int
+	current := -1
+	for i, row := range rows {
+		if row.index < 0 {
+			continue
+		}
+		if a.Distros[row.index].Name == a.Selected {
+			current = len(positions)
+		}
+		positions = append(positions, i)
+	}
+	if len(positions) == 0 {
 		return
 	}
-	cur := 0
-	for i, idx := range indices {
-		if a.Distros[idx].Name == a.Selected {
-			cur = i
-			break
-		}
-	}
-	next := cur + delta
-	if next < 0 {
-		next = 0
-	}
-	if next >= len(indices) {
-		next = len(indices) - 1
-	}
-	a.ListIndex = next
-	a.Select(a.Distros[indices[next]].Name)
+	next := min(max(current+delta, 0), len(positions)-1)
+	rowIndex := positions[next]
+	a.Select(a.Distros[rows[rowIndex].index].Name)
+	a.DistroList.ScrollIntoView(rowIndex)
 	a.invalidate()
 }
 

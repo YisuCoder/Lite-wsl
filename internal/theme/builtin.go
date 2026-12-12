@@ -1,6 +1,6 @@
 package theme
 
-// 内置中性主题 1:1 对齐用户 Tern 视频中的黑曜石深色（Equinox 暖琥珀强调）与浅色令牌。
+// 内置中性主题对齐 Tern 默认浅深表面与蓝色强调色。
 var Light = Theme{
 	ID: "light", Name: "Tern Light", Appearance: "light",
 	Page: "#EFEFEC", Sidebar: "#FBFBFA", Surface: "#FFFFFF", Raise: "#F4F4F2",
@@ -10,7 +10,7 @@ var Light = Theme{
 
 var Dark = Theme{
 	ID: "dark", Name: "Tern Dark", Appearance: "dark",
-	Page: "#0F1115", Sidebar: "#0C0E11", Surface: "#161A20", Raise: "#1B1F26",
-	Border: "", Text: "#D7DBE0", Muted: "#8C929D", Accent: "#E9A546", Selection: "#1A1E25",
-	Success: "#5CCB89", Warning: "#F1CA47", Danger: "#F17070",
+	Page: "#08080A", Sidebar: "#0F0F12", Surface: "#161619", Raise: "#1D1D21",
+	Border: "", Text: "#EDEDED", Muted: "#8A8A92", Accent: "#5A8CFF", Selection: "#16203B",
+	Success: "#3ECF8E", Warning: "#F5A524", Danger: "#FF6166",
 }

@@ -96,7 +96,7 @@ func (a *App) configureDesign(c *ui.Context) {
 	base.Background, base.Surface = d.Canvas, d.Surface
 	base.SurfaceHover, base.SurfacePressed = d.HoverSurface, d.PressedSurface
 	base.Text, base.TextMuted, base.Border = d.Text, d.Muted, d.Border
-	base.Accent, base.AccentHover = d.Accent, d.AccentHover
+	base.Accent, base.AccentHover = d.AccentFill, d.AccentHover
 	base.AccentPressed, base.AccentText = d.AccentPressed, d.OnAccent
 	base.Success, base.Danger, base.Warning, base.Focus = d.Success, d.Danger, d.Warning, d.Accent
 	base.Selection = d.Selection

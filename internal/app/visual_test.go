@@ -131,7 +131,7 @@ func TestFilterEmptyAndDetailsAreSeparate(t *testing.T) {
 	if !tt.HasText("Ubuntu") {
 		t.Fatal("清除筛选失效")
 	}
-	click(t, tt, "发行版详情 Debian")
+	click(t, tt, "Debian")
 	click(t, tt, "配置")
 	if !tt.HasText("读取 wsl.conf") {
 		t.Fatal("工作区配置页缺少配置入口")
@@ -171,6 +171,7 @@ func TestPrimaryActionsAndThemeSwitch(t *testing.T) {
 		t.Fatalf("终端目标错误: %+v", got)
 	}
 	click(t, tt, "设置")
+	click(t, tt, "外观")
 	before := tt.Image().RGBAAt(0, 0)
 	click(t, tt, "浅色")
 	if a.Settings.Theme != "light" {
@@ -183,8 +184,9 @@ func TestPrimaryActionsAndThemeSwitch(t *testing.T) {
 	if a.Settings.Theme != "dark" {
 		t.Fatal("深色主题选项未生效")
 	}
+	click(t, tt, "常规")
 	click(t, tt, "English")
-	if !tt.HasText("General & appearance") {
+	if !tt.HasText("General") || !tt.HasText("Appearance") {
 		t.Fatal("设置页面没有即时切换英文")
 	}
 	// 悬浮设置弹窗打开期间应阻隔背景；关闭后返回发行版页。
@@ -207,6 +209,7 @@ func TestPrimaryActionsAndThemeSwitch(t *testing.T) {
 func TestNarrowWindowKeepsPrimaryActionsReachable(t *testing.T) {
 	a := previewApp(t)
 	tt := ui.NewTester(a.View, 800, 900)
+	click(t, tt, "Ubuntu")
 	click(t, tt, "终端 Ubuntu")
 	click(t, tt, "更多操作 Ubuntu")
 	click(t, tt, "发行版详情")
@@ -214,7 +217,7 @@ func TestNarrowWindowKeepsPrimaryActionsReachable(t *testing.T) {
 	if !tt.HasText("读取 wsl.conf") {
 		t.Fatal("窄窗详情不可达")
 	}
-	click(t, tt, "关闭")
+	click(t, tt, "返回发行版")
 }
 
 func TestFilterKeepsSelectionValid(t *testing.T) {
@@ -262,9 +265,9 @@ func TestNarrowWindowDefaultsToListAndHasBackButton(t *testing.T) {
 		t.Fatal("窄窗 <1100 启动不应自动打开详情")
 	}
 	if !tt.HasText("Ubuntu") || !tt.HasText("Debian") {
-		t.Fatal("窄窗启动应直接显示发行版卡片")
+		t.Fatal("窄窗启动应直接显示发行版目录")
 	}
-	// 无侧边栏设计：控制顶栏品牌入口在左上方清晰可达。
+	// 窄窗默认目录，品牌入口和工作区返回入口清晰可达。
 	nav, ok := tt.AccessByRole(ui.RoleButton, "发行版")
 	if !ok {
 		t.Fatal("未找到控制顶栏发行版入口")
@@ -272,24 +275,23 @@ func TestNarrowWindowDefaultsToListAndHasBackButton(t *testing.T) {
 	if nav.Bounds.X < 0 || nav.Bounds.X+nav.Bounds.W > 800 {
 		t.Fatalf("控制顶栏品牌入口越界: %+v", nav.Bounds)
 	}
-	click(t, tt, "更多操作 Ubuntu")
-	click(t, tt, "发行版详情")
+	click(t, tt, "Ubuntu")
 	if !a.DetailOpen {
 		t.Fatal("点击详情未打开")
 	}
-	closeBtn, ok := tt.Access("关闭")
+	closeBtn, ok := tt.Access("返回发行版")
 	if !ok {
-		t.Fatal("详情弹窗缺少“关闭”入口")
+		t.Fatal("工作区缺少返回目录入口")
 	}
 	if closeBtn.Bounds.X+closeBtn.Bounds.W > 800 || closeBtn.Bounds.Y < 0 {
 		t.Fatalf("详情关闭按钮越界: %+v", closeBtn.Bounds)
 	}
-	click(t, tt, "关闭")
+	click(t, tt, "返回发行版")
 	if a.DetailOpen {
 		t.Fatal("点击关闭未关闭详情")
 	}
 	if !tt.HasText("Debian") {
-		t.Fatal("关闭后未恢复发行版卡片列表")
+		t.Fatal("返回后未恢复发行版目录")
 	}
 }
 
@@ -322,27 +324,27 @@ func TestDangerConfirmButtonStaysDangerOnHover(t *testing.T) {
 	}
 }
 
-func TestSettingsSaveButtonAlwaysVisible(t *testing.T) {
+func TestSettingsSaveButtonOnlyWhenDirty(t *testing.T) {
 	for _, size := range [][2]int{{800, 600}, {1200, 840}} {
 		a := previewApp(t)
 		a.Page = "settings"
 		tt := ui.NewTesterWith(a.View, size[0], size[1], ui.TesterOptions{Dark: true})
 		tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
+		if tt.HasText("保存设置") {
+			t.Fatalf("%dx%d 干净状态不应显示保存操作", size[0], size[1])
+		}
+		a.SettingsPoll = "12"
+		tt.Frame()
 		save, ok := tt.Access("保存设置")
-		if !ok {
-			t.Fatalf("%dx%d 未找到保存设置按钮", size[0], size[1])
+		if !ok || !tt.HasText("有未保存的修改") || !tt.HasText("还原") {
+			t.Fatalf("%dx%d 修改后缺少保存或还原", size[0], size[1])
 		}
 		if save.Bounds.Y < 0 || save.Bounds.Y+save.Bounds.H > float32(size[1]) {
 			t.Fatalf("%dx%d 保存按钮滚出视口: %+v", size[0], size[1], save.Bounds)
 		}
-		a.SettingsPoll = "12"
-		tt.Frame()
-		if !tt.HasText("有未保存的修改") || !tt.HasText("还原") {
-			t.Fatalf("%dx%d 未展示未保存 Dirty Bar", size[0], size[1])
-		}
 		click(t, tt, "还原")
-		if a.SettingsPoll == "12" {
-			t.Fatalf("%dx%d 还原按钮未恢复轮询值", size[0], size[1])
+		if a.SettingsPoll == "12" || tt.HasText("保存设置") {
+			t.Fatalf("%dx%d 还原未回到干净状态", size[0], size[1])
 		}
 	}
 }

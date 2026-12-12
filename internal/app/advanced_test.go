@@ -102,13 +102,13 @@ func TestKeyboardListAndMenuEsc(t *testing.T) {
 	click(t, tt, "Ubuntu")
 	tt.Key(0, ui.KeyDown)
 	tt.Frame()
-	if a.Selected != "Debian" {
-		t.Fatalf("方向键未选择下一行: %s", a.Selected)
+	if a.Selected != "Ubuntu-Work" {
+		t.Fatalf("方向键未按状态分组选择下一行: %s", a.Selected)
 	}
-	click(t, tt, "更多操作 Debian")
+	click(t, tt, "更多操作 Ubuntu-Work")
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
-	if !tt.Focused("更多操作 Debian") {
+	if !tt.Focused("更多操作 Ubuntu-Work") {
 		t.Fatal("菜单 Esc 未恢复焦点")
 	}
 	if strings.Contains(texts(tt), "注销发行版") {
