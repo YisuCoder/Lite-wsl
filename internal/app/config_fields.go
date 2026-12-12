@@ -105,7 +105,7 @@ func (a *App) configNetworkMode(c *ui.Context) {
 		}
 		btn.Background(hoverColor(btn, "nm-bg", bg, btn.Hovered())).
 			Border(1, hoverColor(btn, "nm-bd", bd, btn.Hovered()))
-		applyPressScale(btn)
+		applyPressScale(c, btn)
 		btn.Children(func() {
 			ui.Text(c, value).Grow(1).SingleLine()
 			ui.Icon(c, icons["chevron-down"]).FontSize(iconXs).TextColor(d.Muted)

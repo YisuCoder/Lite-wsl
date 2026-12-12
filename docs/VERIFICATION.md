@@ -56,3 +56,63 @@
 - 在线安装依赖 `--install -d ... --no-launch` 的版本行为；旧版 WSL 可能不支持 `--no-launch`。
 - 自定义终端模板支持单/双引号包裹含空格路径；未用真实 `wt.exe` 模板做端到端启动。
 - 授权冲突尚未解决（GPL-3.0 vs BUSL-1.1）。
+
+## v0.2.0：镜像源安装与缩放专项
+
+本节只记录本轮实际执行过的验证。未执行的项目写进“仍未验证”，不以单元测试或模拟后端代替真实系统写入。
+
+### 自动化命令
+
+| 命令 | 结果 |
+| --- | --- |
+| `gofmt -l .` | 无输出 |
+| `go vet ./...` | 通过 |
+| `go test ./... -timeout 200s` | 全部通过（新增 `internal/mirror`） |
+| `go test -race ./internal/app ./internal/i18n ./internal/mirror ./internal/tasks -timeout 300s` | 通过，`internal/app` 97.6s |
+| `go test ./internal/app -bench 'WorkbenchFrame|MirrorProgressFrame'` | 见下表 |
+
+单帧内容成本（1220×800，软件布局 + 绘制，基准预算 16.7 ms）：
+
+| 平台 | 主页工作台 | 镜像下载态 |
+| --- | --- | --- |
+| Linux/WSL（i5-12600KF） | 0.51 ms/op | 0.73 ms/op |
+| Windows amd64 | 0.76 ms/op | 0.64 ms/op |
+
+该数字不含原生毛玻璃合成与 GPU 呈现，不能当作最终帧率。
+
+### 镜像引擎与应用接线
+
+`internal/mirror` 覆盖：并发探测部分失败、`Range` 取样上限、按吞吐与延迟排序、重定向后回退、SHA-256 不匹配回退、未知总长度不伪造百分比、取消清理临时文件、导入失败不换源重试、取消导入保留归档、配置持久化与字段校验。
+
+`internal/app` 覆盖：真实字节进度写入任务活动、镜像安装走 `backend.Import` 而非官方目录安装、完成后删除临时归档、同名目标在官方安装/镜像安装/tar 导入之间共用创建锁、目标占用时在触网前失败、镜像配置保存不影响常规设置草稿、源开关只改草稿需显式保存、镜像页在未知总长度时只显示字节、最小窗口 `测速并安装` 可达、设置页版本号与 `mygo.json`/NSIS 脚本一致。
+
+### 真实网络（只读，未注册发行版）
+
+`LITE_WSL_LIVE_MIRRORS=1` 与 `LITE_WSL_LIVE_DOWNLOAD=1` 为显式开关，默认跳过，不在常规测试中访问公网。
+
+2026-12-12 直连实测：
+
+| 源 | Linux/WSL | Windows |
+| --- | --- | --- |
+| USTC | 617 ms · 1.97 MiB/s | 241 ms · 2.03 MiB/s |
+| SJTUG | 789 ms · 1.43 MiB/s | 493 ms · 1.49 MiB/s |
+| Ubuntu 官方 | 1.92 s · 0.17 MiB/s | 5 s 超时（探测上限） |
+| TUNA | HTTP 403 | HTTP 403 |
+
+- USTC 全量下载 356,739,129 字节，耗时 44.5 秒，落盘前后 SHA-256 均为 `8251e27ffff381a4af5f41dcb94d867de3e0d9774a9241908ab34555d99315ea`，与固定值一致。
+- 测试在导入回调中完成哈希与字节校验后返回，`Install` 随即清理临时目录，未调用 `wsl --import`、未创建发行版。
+- 记录文件：`dist/mirror-live-linux.json`、`dist/mirror-live-windows.json`、`dist/live-download.log`。
+
+### 渲染、缩放与动效
+
+- `LITE_WSL_GALLERY_DIR` 由 `TestGalleryAtDeviceScales` 导出 130 张实际 `App.View` 渲染：Tern Dark/Light × 中/英 × 1×/1.25×/1.5×/2× × 常规/减弱动效，覆盖主页、镜像空闲、测速结果（推荐源、延迟/吞吐、超时与 403 原文）、未知总长度、下载中、回退记录、导入中、完成、失败、任务活动、设置、镜像源设置与 760 宽窄窗。
+- 真实 Windows 窗口截图 `dist/win-home-100.png`：`--demo` + 独立临时数据目录启动，`PrintWindow` 截取，100% 缩放（`GetDeviceCaps(LOGPIXELSX)=96`），标题栏、目录、工作区与状态栏无重叠。
+- `TestHairlinesSurviveFractionalScaling` 在 1×/1.25×/1.5×/2× 下断言面板 1 DIP 边框仍有可见像素，避免分数缩放取整后边框消失。
+- `TestPressScaleHonorsReducedMotion` 断言 `ReduceMotion` 开启时不出现 0.97 按压缩放、关闭时正常缩放并回弹；`TestMeterReducedMotionJumpsToMeasuredValue` 断言减弱动效下进度条直接跳到实测值；`TestHoverEntersImmediatelyAndLeavesWithFade` 断言悬停移入 0 ms、移出为渐隐而不是跳变。
+
+### 仍未验证
+
+- 未在本机执行真实镜像 `wsl --import`（会创建新发行版）；导入成功/失败/取消三种路径只有模拟后端与单元测试证据。
+- 本机单显示器 96 DPI，未做物理 125%/150% 缩放切换与跨显示器拖拽验收；`WM_DPICHANGED` 由 MyGo `v0.9.2`（`internal/windows/window.go:609`）处理，本仓库未修改该路径。
+- 毛玻璃合成、GPU 呈现帧率、托盘与放置/缩放的人工观感仍未测量。
+- 安装包覆盖安装需用户先从托盘退出旧版；本轮安装包构建走 `LITE_WSL_INSTALL=0`，未替换正在运行的旧版本。

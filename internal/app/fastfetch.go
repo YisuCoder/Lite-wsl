@@ -295,7 +295,7 @@ func (a *App) viewFastfetchShowcase(c *ui.Context, x wsl.Distro, wide bool) {
 	}
 
 	// 无框直接绘制在 Tern 终端工作区画布上，采用清晰舒适的 13px / 20px 等宽终端排版。
-	ui.Column(c.Key("fastfetch-"+identity(x))).FillWidth().Gap(16).Children(func() {
+	ui.Column(c.Key("fastfetch-" + identity(x))).FillWidth().Gap(16).Children(func() {
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, "❯").Font(monoFont).FontSize(13).Bold().TextColor(d.Success).Shrink(0)
 			ui.Text(c, "fastfetch").Font(monoFont).FontSize(13).FontWeight(600).TextColor(d.Text).Shrink(0)

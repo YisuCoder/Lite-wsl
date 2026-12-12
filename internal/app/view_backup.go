@@ -50,7 +50,8 @@ func (a *App) pathField(c *ui.Context, fieldKey, pickerKey, label, hint string, 
 		ui.Text(c, label).FontSize(metaSize).FontWeight(500).TextColor(d.Text2)
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
 			input := ui.TextInput(c.Key(fieldKey), value).Label(label).Grow(1).MinWidth(0).Height(controlHeight).
-				Padding(0, 10).Radius(controlRadius).Background(d.FieldBg).Border(1, d.Line2).FontSize(bodySize)
+				Padding(0, 10).Radius(controlRadius).Background(d.FieldBg).Border(1, d.Line2).FontSize(bodySize).
+				Tooltip(*value)
 			if input.Focused() {
 				input.Border(1, d.Accent)
 			}
@@ -67,7 +68,7 @@ func (a *App) viewBackupTarget(c *ui.Context) {
 	ui.Row(c).FillWidth().Padding(9, 12).Gap(10).Radius(rowRadius).Background(d.WellBg).Border(1, d.Line1).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, a.t("backup.target")).FontSize(metaSize).TextColor(d.Text3).Shrink(0)
 		if x, ok := a.SelectedDistro(); ok {
-			ui.Text(c, x.Name).FontSize(bodySize).FontWeight(600).Grow(1).SingleLine()
+			ui.Text(c, x.Name).FontSize(bodySize).FontWeight(600).Grow(1).MinWidth(0).SingleLine().Tooltip(x.Name)
 			statusPill(c, x.State, a.stateLabel(string(x.State)))
 		} else {
 			ui.Text(c, a.t("backup.choose")).FontSize(bodySize).TextColor(d.Text3)

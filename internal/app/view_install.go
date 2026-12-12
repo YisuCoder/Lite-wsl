@@ -4,9 +4,18 @@ import "github.com/egoist/mygo/ui"
 
 func (a *App) viewInstall(c *ui.Context) {
 	d := design(c)
-	pageHeader(c, a.t("page.install"), a.t("desc.install"), func() {
-		actionButton(c, a.t("install.online"), "refresh", secondary).OnClick(func() { a.RefreshOnline(); a.invalidate() })
+	description := a.t("desc.install")
+	if a.InstallTab == 1 {
+		description = a.t("mirror.description")
+	}
+	pageHeader(c, a.t("page.install"), description, func() {
+		actionButton(c, a.t("install.online"), "refresh", secondary).OnClick(func() { a.InstallTab = 0; a.RefreshOnline(); a.invalidate() })
 	})
+	tabs(c, "install-method", &a.InstallTab, a.t("mirror.official"), a.t("mirror.tab"))
+	if a.InstallTab == 1 {
+		a.viewMirrorInstall(c)
+		return
+	}
 	notice(c, a.OnlineErr, true)
 	ui.Column(c).FillWidth().Gap(14).Children(func() {
 		settingGroupLabel(c, a.t("install.catalog"))
@@ -27,7 +36,7 @@ func (a *App) viewInstall(c *ui.Context) {
 				if i > 0 {
 					insetSeparator(c)
 				}
-				ui.Row(c.Key(o.Name)).Padding(10, 16).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key(o.Name)).Padding(10, 16).Gap(12).Wrap().AlignItems(ui.Center).Children(func() {
 					letter, col := distroEmblem(o.Name, d)
 					if !d.Dark {
 						col = ensureContrast(col, d.Surface, false)
@@ -36,8 +45,8 @@ func (a *App) viewInstall(c *ui.Context) {
 						ui.Text(c, letter).Font(monoFont).FontSize(13.5).Bold().TextColor(col).SingleLine()
 					})
 					ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-						ui.Text(c, o.Name).FontSize(bodySize).FontWeight(600).SingleLine()
-						ui.Text(c, o.Description).FontSize(metaSize).TextColor(d.Text3).SingleLine()
+						ui.Text(c, o.Name).FontSize(bodySize).FontWeight(600).SingleLine().Tooltip(o.Name)
+						ui.Text(c, o.Description).FontSize(metaSize).TextColor(d.Text3).LineHeight(1.35)
 					})
 					actionButton(c, a.t("install.install")+" "+o.Name, "plus", primary).OnClick(func() { a.Install(o.Name); a.invalidate() })
 				})

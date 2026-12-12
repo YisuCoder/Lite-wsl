@@ -104,3 +104,7 @@ type FastfetchBackend interface {
 func (r Real) FetchFastfetch(ctx context.Context, d wsl.Distro) (wsl.FastfetchInfo, error) {
 	return r.Client.FetchFastfetch(ctx, d)
 }
+
+func (r Real) ValidateImportTarget(ctx context.Context, name, dir string) error {
+	return r.Client.ValidateImportTarget(ctx, name, dir)
+}

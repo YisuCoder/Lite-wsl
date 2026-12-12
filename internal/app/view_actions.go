@@ -9,7 +9,7 @@ import (
 
 func (a *App) viewActions(c *ui.Context) {
 	d := design(c)
-	ui.Column(c).FillWidth().Gap(16).Children(func() {
+	ui.Column(c).FillWidth().Gap(14).Children(func() {
 		pageHeader(c, a.t("page.actions"), a.t("desc.actions"), func() {
 			actionButton(c, a.t("actions.add"), "plus", primary).OnClick(func() {
 				a.EditingActionID = ""
@@ -58,15 +58,15 @@ func (a *App) viewActions(c *ui.Context) {
 					if i > 0 {
 						insetSeparator(c)
 					}
-					ui.Row(c.Key(act.ID)).Padding(10, 14).Gap(10).AlignItems(ui.Center).Children(func() {
-						ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
+					ui.Row(c.Key(act.ID)).Padding(10, 14).Gap(10).Wrap().AlignItems(ui.Center).Children(func() {
+						ui.Column(c).Grow(1).MinWidth(160).Gap(2).Children(func() {
 							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								ui.Text(c, act.Name).FontSize(bodySize).FontWeight(600).SingleLine()
+								ui.Text(c, act.Name).FontSize(bodySize).FontWeight(600).Grow(1).MinWidth(0).SingleLine().Tooltip(act.Name)
 								badge(c, act.Scope, d.Text3, d.SubtleFill)
 							})
 							ui.Text(c, act.Command).Font(monoFont).FontSize(metaSize).TextColor(d.Text3).SingleLine()
 						})
-						actionButton(c, a.t("actions.run")+" "+act.Name, "play", secondary).Height(compactControlHeight).Disabled(!hasSelected).OnClick(func() { a.RunAction(act, selected); a.invalidate() })
+						actionButton(c, a.t("actions.run"), "play", secondary).Label(a.t("actions.run") + " " + act.Name).Height(compactControlHeight).Disabled(!hasSelected).OnClick(func() { a.RunAction(act, selected); a.invalidate() })
 						iconButton(c, a.t("actions.edit")+" "+act.Name, "edit").OnClick(func() {
 							a.EditingActionID = act.ID
 							a.ActionDraft = act

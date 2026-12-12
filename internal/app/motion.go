@@ -25,16 +25,35 @@ var (
 
 // hoverColor 实现 Tern 核心的非对称悬停手感：移入 0ms 零延迟，移出 150ms 柔和渐隐。
 func hoverColor(e ui.Element, key any, target ui.Color, instant bool) ui.Color {
-	if instant {
-		// MyGo 中 Duration==0 代表默认 500ms 弹簧；用 1ns 同步锚点并立即返回目标色，保证真正 0ms 移入。
-		_ = e.AnimateColor(key, target, ui.Animation{Duration: time.Nanosecond, NonMotion: true})
-		return target
+	// Jump anchors the displayed color in the same frame. A near-zero AnimateColor
+	// can retain its old displayed value when the pointer leaves before another frame.
+	// Premultiplied channels keep fades to transparency from darkening the color.
+	alpha := float32(target.A) / 255
+	values := [4]float32{float32(target.R) * alpha, float32(target.G) * alpha, float32(target.B) * alpha, alpha}
+	for i, value := range values {
+		channel := struct {
+			Key     any
+			Channel int
+		}{key, i}
+		if instant {
+			values[i] = e.Jump(channel, value)
+		} else {
+			values[i] = e.AnimateTo(channel, value, animHoverOut)
+		}
 	}
-	return e.AnimateColor(key, target, animHoverOut)
+	if values[3] <= 0 {
+		return ui.Transparent
+	}
+	component := func(value float32) uint8 { return uint8(min(max(value/values[3], 0), 255) + 0.5) }
+	return ui.RGBA(component(values[0]), component(values[1]), component(values[2]), min(max(values[3], 0), 1))
 }
 
 // applyPressScale 为可点击控件提供 Tern 同款 0.97 微缩按压反馈（100ms 压下、300ms 弹回）。
-func applyPressScale(e ui.Element) {
+func applyPressScale(c *ui.Context, e ui.Element) {
+	if c.Preferences().ReduceMotion {
+		e.Scale(1, 1)
+		return
+	}
 	target := float32(1)
 	anim := animPressOut
 	if e.Pressed() {
@@ -84,7 +103,7 @@ func errorBannerTransition() ui.ElementTransition {
 }
 
 // ternSwitch 复刻 Tern 物理阻尼胶囊开关（36×22 轨道、18px 滑块、按住拉伸至 22px、350ms 弹簧滑动）。
-func ternSwitch(c *ui.Context, key, label string, on *bool) ui.Element {
+func ternSwitch(c *ui.Context, key, label string, on *bool, changed ...func(bool)) ui.Element {
 	d := design(c)
 	const (
 		trackW   float32 = 36
@@ -96,23 +115,26 @@ func ternSwitch(c *ui.Context, key, label string, on *bool) ui.Element {
 	btn := ui.ButtonBase(c.Key(key)).Role(ui.RoleSwitch).Label(label).Checked(*on).
 		Size(trackW, trackH).Radius(pillRadius).Shrink(0).Justify(ui.Start).AlignItems(ui.Center)
 
-	trackTarget := d.Line3
-	if d.Dark {
-		trackTarget = ui.RGBA(255, 255, 255, 0.13)
-	}
+	// 关闭态需要可见的凹槽：深色用微亮填充，浅色用对比更清晰的 Line2，
+	// 否则白滑块会消失在浅色底板上。
+	trackTarget := ui.RGBA(255, 255, 255, 0.13)
 	borderTarget := d.Line1
+	if !d.Dark {
+		trackTarget = d.Line2
+		borderTarget = d.Line3
+	}
 	if *on {
 		trackTarget = d.AccentFill
 		borderTarget = ui.RGBA(0, 0, 0, 0.04)
 	} else if btn.Hovered() {
-		borderTarget = d.Line2
+		borderTarget = d.Line3
 	}
 	trackBg := btn.AnimateColor("sw-track", trackTarget, animColorOut)
 	borderColor := hoverColor(btn, "sw-border", borderTarget, btn.Hovered())
 	btn.Background(trackBg).Border(1, borderColor)
 
 	knobWTarget := knobBase
-	if btn.Pressed() {
+	if btn.Pressed() && !c.Preferences().ReduceMotion {
 		knobWTarget = knobHeld
 	}
 	knobW := btn.AnimateTo("sw-w", knobWTarget, animKnobHold)
@@ -130,6 +152,9 @@ func ternSwitch(c *ui.Context, key, label string, on *bool) ui.Element {
 			Translate(left, 0).Shadow(0, 1, 3, 0, ui.RGBA(0, 0, 0, 0.25))
 	}).OnClick(func() {
 		*on = !*on
+		for _, change := range changed {
+			change(*on)
+		}
 	})
 	return btn
 }

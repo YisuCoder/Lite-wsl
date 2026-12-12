@@ -7,6 +7,7 @@ import (
 
 	"lite-wsl/internal/actions"
 	"lite-wsl/internal/config"
+	"lite-wsl/internal/mirror"
 	"lite-wsl/internal/settings"
 	"lite-wsl/internal/tasks"
 	"lite-wsl/internal/wsl"
@@ -70,6 +71,16 @@ type App struct {
 
 	Online    []wsl.Online
 	OnlineErr string
+
+	InstallTab                                  int
+	MirrorConfig                                mirror.Config
+	MirrorConfigText                            string
+	MirrorConfigPath                            string
+	MirrorConfigOpen                            bool
+	MirrorCaretTop                              bool
+	MirrorName, MirrorDir, MirrorErr, MirrorMsg string
+	MirrorDownloader                            *mirror.Downloader
+	mirrorState                                 mirrorStatus
 
 	Resources    map[string]wsl.Resources
 	ResourceNote string
