@@ -29,6 +29,7 @@ func New(b Backend, store *settings.Store, acts *actions.Service, tm *tasks.Mana
 		}
 	}
 	a.applySettingsFields()
+	a.initMirror()
 	if tm != nil {
 		tm.OnChange = func() { a.invalidate() }
 		tm.OnComplete = func(tasks.Task) {
@@ -235,7 +236,7 @@ func (a *App) Launch(kind string, d wsl.Distro, cmd string) {
 }
 
 func (a *App) Install(name string) {
-	if _, e := a.Tasks.Submit(a.taskContext(), "install:"+name, "install", a.t("install.install")+" "+name, func(ctx context.Context, stage func(string)) error {
+	if _, e := a.Tasks.Submit(a.taskContext(), creationKey(name), "install", a.t("install.install")+" "+name, func(ctx context.Context, stage func(string)) error {
 		stage("下载并安装")
 		return a.Backend.Install(ctx, name)
 	}); e != nil {
@@ -251,7 +252,7 @@ func (a *App) DoImport() {
 		a.BackupErr = a.t("backup.needImport")
 		return
 	}
-	if _, e := a.Tasks.Submit(a.taskContext(), "import:"+name, "import", a.t("backup.import")+" "+name, func(ctx context.Context, stage func(string)) error {
+	if _, e := a.Tasks.Submit(a.taskContext(), creationKey(name), "import", a.t("backup.import")+" "+name, func(ctx context.Context, stage func(string)) error {
 		stage("校验并导入")
 		return a.Backend.Import(ctx, name, dir, archive)
 	}); e != nil {
@@ -285,7 +286,7 @@ func (a *App) DoClone() {
 	}
 	name, dir := strings.TrimSpace(a.CloneName), strings.TrimSpace(a.CloneDir)
 	a.BackupMsg, a.BackupErr = "", ""
-	if _, e := a.Tasks.Submit(a.taskContext(), "clone:"+d.Name, "clone", a.t("backup.clone")+" "+d.Name, func(ctx context.Context, stage func(string)) error {
+	if _, e := a.Tasks.Submit(a.taskContext(), creationKey(name), "clone", a.t("backup.clone")+" "+d.Name, func(ctx context.Context, stage func(string)) error {
 		stage("导出临时 tar")
 		return a.Backend.Clone(ctx, d, name, dir)
 	}); e != nil {

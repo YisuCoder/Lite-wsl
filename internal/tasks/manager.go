@@ -18,13 +18,29 @@ const (
 	Canceled  State = "canceled"
 )
 
-// Task 描述一次用户可见的长任务。不提供虚假百分比，只暴露阶段与状态。
+// Task 描述一次用户可见的长任务。阶段与状态照实暴露；BytesDone/BytesTotal 只记录
+// 实际传输字节，BytesTotal 为 0 表示长度未知，由界面决定不显示百分比。
 // Cancel 只取消客户端等待；完成后会被置空，快照里不再持有取消函数。
 type Task struct {
 	ID, Key, Kind, Title, Stage, Err string
 	State                            State
+	BytesDone, BytesTotal            int64
 	Started, Updated                 time.Time
 	Cancel                           func()
+}
+
+// SetBytes 记录该 key 正在运行任务的真实传输字节；total <= 0 表示长度未知，
+// 不据此推算完成百分比。
+func (m *Manager) SetBytes(key string, done, total int64) {
+	m.mu.Lock()
+	task := m.tasks[m.running[key]]
+	if task == nil || !active(task) {
+		m.mu.Unlock()
+		return
+	}
+	task.BytesDone, task.BytesTotal = max(done, 0), max(total, 0)
+	m.mu.Unlock()
+	m.changed()
 }
 
 type Manager struct {

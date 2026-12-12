@@ -5,6 +5,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
+	"lite-wsl/internal/mirror"
 	"lite-wsl/internal/theme"
 )
 
@@ -143,6 +144,7 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 					{0, "sliders", a.t("settings.catGeneral")},
 					{2, "palette", a.t("settings.appearance")},
 					{3, "wrench", a.t("settings.launchers")},
+					{4, "install", a.t("mirror.configure")},
 					{1, "globe", a.t("settings.global")},
 				}
 				for _, cat := range cats {
@@ -158,7 +160,7 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 					}
 					btn.Background(hoverColor(btn, "scat-bg", bg, active || btn.Hovered())).
 						TextColor(hoverColor(btn, "scat-fg", fg, active || btn.Hovered()))
-					applyPressScale(btn)
+					applyPressScale(c, btn)
 					btn.Children(func() {
 						ic := ui.Icon(c, icons[cat.icon]).FontSize(iconSm).Shrink(0)
 						if active {
@@ -169,6 +171,9 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 							txt.FontWeight(500)
 						}
 					}).OnClick(func() {
+						if a.SettingsTab != cat.tab {
+							a.MirrorCaretTop = true
+						}
 						a.SettingsTab = cat.tab
 						a.SettingsQuery = ""
 						a.invalidate()
@@ -191,6 +196,8 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 				sectionTitle = a.t("settings.appearance")
 			case 3:
 				sectionTitle = a.t("settings.launchers")
+			case 4:
+				sectionTitle = a.t("mirror.configure")
 			}
 
 			ui.Row(c).Shrink(0).FillWidth().Padding(14, 22).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -209,6 +216,10 @@ func (a *App) viewSettingsTwoPane(c *ui.Context, isModal bool) {
 
 					if a.SettingsTab == 1 && !searching {
 						a.viewSettingsGlobalSection(c)
+						return
+					}
+					if a.SettingsTab == 4 && !searching {
+						a.viewSettingsMirrorSection(c)
 						return
 					}
 
@@ -371,7 +382,7 @@ func (a *App) viewSettingsAppearanceSection(c *ui.Context, columns int) {
 							bd = thumb.Line4
 						}
 						card.Border(bdW, hoverColor(card, "tc-bd", bd, selected || card.Hovered()))
-						applyPressScale(card)
+						applyPressScale(c, card)
 						card.Children(func() {
 							ui.Row(c).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
 								txt := ui.Text(c, sw.name).Grow(1).MinWidth(0).FontSize(metaSize).TextColor(thumb.Text).SingleLine()
@@ -396,6 +407,34 @@ func (a *App) viewSettingsAppearanceSection(c *ui.Context, columns int) {
 			})
 
 		})
+	})
+}
+
+// viewSettingsMirrorSection 提供镜像源的启停与 JSON 编辑；与安装页共用同一份
+// 草稿配置，保存时只写 mirrors.json，不提交常规设置的未保存改动。
+func (a *App) viewSettingsMirrorSection(c *ui.Context) {
+	state := a.mirrorSnapshot()
+	panel(c).Children(func() {
+		sectionHeading(c, a.MirrorConfig.Image, a.t("mirror.configHint"), "")
+		ui.Column(c).FillWidth().Disabled(state.Busy).Children(func() {
+			for i, source := range a.MirrorConfig.Sources {
+				if i > 0 {
+					insetSeparator(c)
+				}
+				index := i
+				settingRow(c, source.Name, source.URL, func() {
+					enabled := source.Enabled
+					ternSwitch(c, "settings-mirror-"+source.ID, source.Name, &enabled, func(v bool) {
+						a.MirrorConfig.Sources[index].Enabled = v
+						a.MirrorConfigText = a.MirrorConfig.JSON()
+						a.MirrorErr, a.MirrorMsg = "", ""
+					})
+				})
+			}
+		})
+		separator(c)
+		editor(c, "settings-mirror-json", a.t("mirror.configure"), &a.MirrorConfigText, 240, a.MirrorCaretTop)
+		a.MirrorCaretTop = false
 	})
 }
 
@@ -441,6 +480,25 @@ func (a *App) viewSettingsStickyBar(c *ui.Context, isModal bool) {
 			ui.Text(c, statusText).Grow(1).MinWidth(0).FontSize(metaSize).TextColor(statusColor).SingleLine().Tooltip(statusText)
 			actionButton(c, a.t("settings.loadWsl"), "refresh", secondary).OnClick(func() { a.LoadWSLConfig(); a.invalidate() })
 			actionButton(c, a.t("settings.saveWsl"), "check", primary).Disabled(a.WSLConfig == nil || a.WSLConfigErr != "").OnClick(func() { a.SaveWSLConfig(); a.invalidate() })
+			return
+		}
+		if a.SettingsTab == 4 {
+			busy := a.mirrorSnapshot().Busy
+			statusText, statusColor := a.MirrorConfigPath, d.Text3
+			if a.MirrorErr != "" {
+				statusText, statusColor = a.MirrorErr, d.Danger
+			} else if a.MirrorMsg != "" {
+				statusText, statusColor = a.MirrorMsg, d.Success
+			}
+			ui.Text(c, statusText).Grow(1).MinWidth(0).FontSize(metaSize).TextColor(statusColor).SingleLine().Tooltip(statusText)
+			actionButton(c, a.t("mirror.resetConfig"), "refresh", secondary).Disabled(busy).OnClick(func() {
+				config := mirror.Defaults()
+				config.InstallRoot = a.MirrorConfig.InstallRoot
+				a.MirrorConfigText = config.JSON()
+				a.MirrorCaretTop = true
+				a.MirrorMsg = a.t("mirror.resetNotice")
+			})
+			actionButton(c, a.t("mirror.saveConfig"), "check", primary).Disabled(busy).OnClick(func() { a.SaveMirrorConfig(); a.invalidate() })
 			return
 		}
 		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {

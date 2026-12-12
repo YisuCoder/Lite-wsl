@@ -58,6 +58,9 @@ func TestMainWindowKeepsNativeFrameWithHiddenTitleBar(t *testing.T) {
 	if opts.Title != "Lite WSL" || opts.TitleBarStyle != mygo.TitleBarHidden || opts.TitleBarHeight != 36 {
 		t.Fatalf("主窗口选项错误: %+v", opts)
 	}
+	if opts.MinWidth != 760 || opts.MinHeight != 520 {
+		t.Fatalf("窄窗下限不应允许主从布局被挤压到不可用: %dx%d", opts.MinWidth, opts.MinHeight)
+	}
 	if opts.Frameless || opts.HideWindowButtons || opts.DisableShadow {
 		t.Fatal("不应移除原生边缘、阴影或窗口按钮")
 	}

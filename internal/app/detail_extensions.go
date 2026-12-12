@@ -122,7 +122,7 @@ func (a *App) viewManagement(c *ui.Context, d wsl.Distro) {
 				}
 				btn.Background(hoverColor(btn, "mo-bg", bgColor, selected || btn.Hovered())).
 					Border(1, hoverColor(btn, "mo-bd", bdColor, selected || btn.Hovered()))
-				applyPressScale(btn)
+				applyPressScale(c, btn)
 				btn.Children(func() {
 					txt := ui.Text(c, o.label).Grow(1).MinWidth(0).FontSize(metaSize).SingleLine()
 					if selected {

@@ -450,7 +450,7 @@ func actionButton(c *ui.Context, label, icon string, kind buttonKind) ui.Element
 	instant := hovered || pressed
 	e.Background(hoverColor(e, "btn-bg", bg, instant)).
 		TextColor(hoverColor(e, "btn-fg", fg, instant))
-	applyPressScale(e)
+	applyPressScale(c, e)
 	e.Children(func() {
 		if icon != "" {
 			ui.Icon(c, icons[icon]).FontSize(iconSm)
@@ -479,7 +479,7 @@ func iconButton(c *ui.Context, label, icon string) ui.Element {
 	}
 	e.Background(hoverColor(e, "ib-bg", bg, hovered || pressed)).
 		TextColor(hoverColor(e, "ib-fg", fg, hovered || pressed))
-	applyPressScale(e)
+	applyPressScale(c, e)
 	e.Children(func() { ui.Icon(c, icons[icon]).FontSize(iconMd) })
 	return e
 }
@@ -503,7 +503,7 @@ func surfaceIconButton(c *ui.Context, label, icon string) ui.Element {
 	e.Background(hoverColor(e, "sib-bg", bg, instant)).
 		TextColor(hoverColor(e, "sib-fg", fg, instant)).
 		Border(1, hoverColor(e, "sib-bd", border, instant))
-	applyPressScale(e)
+	applyPressScale(c, e)
 	e.Children(func() { ui.Icon(c, icons[icon]).FontSize(iconMd) })
 	return e
 }
@@ -521,7 +521,7 @@ func dangerIconButton(c *ui.Context, label, icon string) ui.Element {
 	}
 	e.Background(hoverColor(e, "dib-bg", bg, hovered || pressed)).
 		TextColor(hoverColor(e, "dib-fg", fg, hovered || pressed))
-	applyPressScale(e)
+	applyPressScale(c, e)
 	e.Children(func() { ui.Icon(c, icons[icon]).FontSize(iconMd) })
 	return e
 }
@@ -609,10 +609,16 @@ func compactInput(c *ui.Context, key, label string, value *string, width float32
 	return input
 }
 
-func editor(c *ui.Context, key, label string, value *string, height float32) {
+// editor 渲染等宽多行编辑框。resetTop 只在调用方确认需要回到首行时传 true：
+// TextArea 初次获得文本会把插入符放在末尾并滚动到尾部，配置文件因此一打开就停在文档中段。
+func editor(c *ui.Context, key, label string, value *string, height float32, resetTop ...bool) {
 	d := design(c)
 	ed := ui.TextArea(c.Key(key), value).Label(label).Font(monoFont).FontSize(metaSize).
-		Height(height).Padding(10).Radius(rowRadius).Background(d.FieldBg).Border(1, d.Line2)
+		Height(height).Padding(10).Radius(rowRadius).Background(d.FieldBg).Border(1, d.Line2).
+		TextColor(d.Text)
+	if len(resetTop) > 0 && resetTop[0] {
+		ed.SetTextSelection(0, 0)
+	}
 	if ed.Focused() {
 		ed.Border(1, d.Accent)
 	}

@@ -377,16 +377,24 @@ func (a *App) viewActivity(c *ui.Context) {
 			}
 			ui.Column(c.Key(t.ID)).Padding(12, 16).Gap(6).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, t.Title).FontSize(bodySize).FontWeight(500).Grow(1).SingleLine()
+					ui.Text(c, t.Title).FontSize(bodySize).FontWeight(500).Grow(1).MinWidth(0).SingleLine().Tooltip(t.Title)
 					badge(c, a.stateText(t.State), fg, bg)
 					if t.Cancel != nil {
-						actionButton(c, a.t("task.cancel")+" "+t.Title, "close", destructive).Height(compactControlHeight).OnClick(func() {
+						actionButton(c, a.t("task.cancel"), "close", destructive).Label(a.t("task.cancel") + " " + t.Title).Height(compactControlHeight).OnClick(func() {
 							a.Confirm = &Confirm{Kind: "taskcancel", Input: t.ID}
 						})
 					}
 				})
 				if t.Stage != "" {
 					ui.Text(c, t.Stage).FontSize(metaSize).TextColor(d.Text3)
+				}
+				if t.Kind == "mirror-install" && t.BytesDone > 0 {
+					text := a.t("mirror.downloadBytes") + fmt.Sprintf(" · %.1f MiB", float64(t.BytesDone)/(1<<20))
+					if t.BytesTotal > 0 {
+						text += fmt.Sprintf(" / %.1f MiB", float64(t.BytesTotal)/(1<<20))
+						ternMeter(c, "task-download-"+t.ID, float32(t.BytesDone)/float32(t.BytesTotal), d.Accent)
+					}
+					ui.Text(c, text).FontSize(metaSize).TextColor(d.Text3)
 				}
 				if t.Err != "" {
 					notice(c, t.Err, true)

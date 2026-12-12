@@ -35,6 +35,9 @@ func (a *App) pathPicker(c *ui.Context, key string, value *string, kind string) 
 				if strings.HasPrefix(key, "clone") {
 					name = a.CloneName
 				}
+				if strings.HasPrefix(key, "mirror") {
+					name = a.MirrorName
+				}
 				if strings.HasPrefix(key, "manage") {
 					name = a.Selected
 				}

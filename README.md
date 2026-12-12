@@ -3,17 +3,18 @@
 基于 Go + [MyGo](https://github.com/egoist/mygo) Native UI 的 Windows WSL 管理器，不使用 WebView2 页面。
 界面与业务全部在 Go 内完成，窗口内容为 `mygo.WindowOptions.Content = ui.View(...)`。
 
-## 下载 v0.1.0
+## 下载 v0.2.0
 
-从 [GitHub Releases](https://github.com/11ximi/Lite-wsl/releases/tag/v0.1.0) 下载 Windows x64 安装包，或解压便携版后运行 `lite-wsl.exe`。程序使用本机 WSL；首版不支持 Windows ARM64。
+从 [GitHub Releases](https://github.com/11ximi/Lite-wsl/releases/tag/v0.2.0) 下载 Windows x64 安装包，或解压便携版后运行 `lite-wsl.exe`。程序使用本机 WSL；当前不提供 Windows ARM64 构建。
 
-安装包默认安装到 `D:\YiXiMi`，也可在安装向导中选择其他目录。升级前请从托盘退出旧版。便携版、安装目录均附带授权文本；校验值见发行页的 `SHA256SUMS.txt`。完整功能和验证边界见 [v0.1.0 发行说明](docs/releases/v0.1.0.md)。
+安装包默认安装到 `D:\YiXiMi`，也可在安装向导中选择其他目录。升级前请从托盘退出旧版。便携版、安装目录均附带授权文本；校验值见发行页的 `SHA256SUMS.txt`。完整功能和验证边界见 [v0.2.0 发行说明](docs/releases/v0.2.0.md)。
 
-## 功能（首版）
+## 功能
 
 - 发行版列表、搜索、状态、默认标记；启动、停止、重启、设为默认、注销、全局 `wsl --shutdown`。
 - 终端、Explorer、IDE 启动；终端支持 `auto`、`wt`、`cmd` 与自定义命令模板。
 - 在线发行版列表与 `wsl --install -d <name> --no-launch`。
+- 镜像源安装：内置官方、USTC、SJTU、TUNA，并发测速选最优源，失败自动回退；校验 SHA-256 后只导入一次，进度只用真实字节。镜像源可在「发现与安装」或设置 →「镜像源配置」里启停与编辑。
 - tar 导入、导出、克隆（导出临时 tar 后导入）；路径、重名、目录占用校验。
 - 任务状态、阶段、错误详情、互斥与取消（取消只停止客户端等待，不回滚 WSL 作业）。
 - 运行中发行版的资源文字信息（内存、磁盘、负载），不会为监控启动已停止发行版。

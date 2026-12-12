@@ -9,6 +9,29 @@ import (
 	"strings"
 )
 
+// ValidateImportTarget checks only identity and path; it never creates a directory or starts WSL.
+func (c *Client) ValidateImportTarget(ctx context.Context, name, dir string) error {
+	if err := ValidateName(name); err != nil {
+		return err
+	}
+	if !filepath.IsAbs(dir) {
+		return errors.New("请使用绝对安装路径")
+	}
+	if _, err := os.Lstat(dir); !errors.Is(err, os.ErrNotExist) {
+		return errors.New("安装目录已占用，必须指定尚不存在的目录")
+	}
+	distros, err := c.List(ctx)
+	if err != nil {
+		return err
+	}
+	for _, distro := range distros {
+		if strings.EqualFold(distro.Name, name) {
+			return errors.New("发行版名称已存在")
+		}
+	}
+	return nil
+}
+
 func (c *Client) validateImport(ctx context.Context, name, dir, archive string) error {
 	if e := ValidateName(name); e != nil {
 		return e
