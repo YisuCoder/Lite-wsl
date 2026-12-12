@@ -37,6 +37,7 @@ stage="$(mktemp -d "$install_dir/.lite-wsl-stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 cp dist/candidate/lite-wsl.exe "$stage/lite-wsl.exe"
 cp assets/lite-wsl.ico "$stage/lite-wsl.ico"
+cp LICENSE NOTICE THIRD_PARTY_NOTICES.txt "$stage/"
 cp installer/lite-wsl.iss "$stage/lite-wsl.iss"
 # 同步安装目录和安装包输出目录。
 win_install_dir="$(wslpath -w "$install_dir")"

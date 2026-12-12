@@ -32,4 +32,6 @@
 
 ## 授权冲突
 
-原项目 `LICENSE` 为 GPL-3.0，`src-tauri/Cargo.toml` 为 `BUSL-1.1`。本仓库当前附 GPL-3.0 文本并在 `NOTICE` 记录冲突；发布前需由权利人/法务确认实际适用授权。
+对记录提交 `b9b45e235829931a0edec50045d47b59c86646d9` 的原始文件重新核实：`LICENSE` 为 GPL-3.0、`package.json` 为 GPL-3.0-only、`src-tauri/Cargo.toml` 为 BUSL-1.1。上游的元数据不一致仍未解决，不能据此声称上游许可已澄清。
+
+Lite WSL v0.1.0 使用本仓库的 GPL v3 文本与对应源码标签发布。当前 Windows 构建只使用 `go.mod` 中声明的 Go 模块，不打包参考项目的 Rust/TypeScript 源码、品牌、图标或资产；MyGo、Go 模块、着色器与 NSIS 运行时的授权全文见根目录 `THIRD_PARTY_NOTICES.txt`，随二进制一起分发。将来若引入上游代码或资产，仍需针对该内容单独核实授权。

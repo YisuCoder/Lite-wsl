@@ -50,6 +50,7 @@ func TestTernSettingsModalShortcutsSearchAndSwitch(t *testing.T) {
 	}
 
 	click(t, tt, "清空搜索")
+	click(t, tt, "外观")
 	click(t, tt, "Nord")
 	if a.Settings.Theme != "nord" {
 		t.Fatalf("色点主题卡切换失败: %s", a.Settings.Theme)
@@ -62,22 +63,24 @@ func TestTernSettingsModalShortcutsSearchAndSwitch(t *testing.T) {
 	}
 }
 
-func TestCardDetailModalOpensFastfetchAndClosesWithEsc(t *testing.T) {
+func TestWorkbenchOverviewKeepsSystemInfoInline(t *testing.T) {
 	a := previewApp(t)
 	tt := ui.NewTesterWith(a.View, 1220, 800, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 36, Right: 138, Bottom: 36})
-
-	click(t, tt, "发行版详情 Ubuntu")
-	if !a.DetailOpen || a.Selected != "Ubuntu" {
-		t.Fatalf("详情弹窗未打开: open=%v selected=%q", a.DetailOpen, a.Selected)
+	click(t, tt, "Ubuntu")
+	if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
+		t.Fatal("宽窗发行版工作区不应阻隔目录")
 	}
+	click(t, tt, "系统信息 · fastfetch")
 	if !tt.HasText("fastfetch") {
-		t.Fatal("详情弹窗首屏未展示 Fastfetch")
+		t.Fatal("系统信息未内联展开")
 	}
-	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
-	if a.DetailOpen {
-		t.Fatal("Esc 未关闭详情弹窗")
+	click(t, tt, "Debian")
+	if a.Selected != "Debian" {
+		t.Fatal("系统信息展开后无法直接切换发行版")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleDialog, ""); ok {
+		t.Fatal("切换发行版不应打开模态框")
 	}
 }
 

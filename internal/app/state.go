@@ -55,6 +55,7 @@ type App struct {
 	FilterIdx, BackupTab, SettingsTab           int
 	DetailOpen, ActionEditorOpen, TasksExpanded bool
 	SettingsOpen, SidebarCollapsed              bool
+	FocusDistroSearch, SystemInfoOpen           bool
 	SettingsQuery                               string
 	SidebarRunningFolded, SidebarStoppedFolded  bool
 	DistroList                                  ui.ListState

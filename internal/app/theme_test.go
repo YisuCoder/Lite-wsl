@@ -97,7 +97,7 @@ func TestClassicThemeContrast(t *testing.T) {
 				t.Fatalf("%s %s 对比度 %.2f < 4.5", th.ID, name, r)
 			}
 		}
-		if r := contrast(d.OnAccent, d.Accent); r < 4.5 {
+		if r := contrast(d.OnAccent, d.AccentFill); r < 4.5 {
 			t.Fatalf("%s 主按钮文字对比度 %.2f < 4.5", th.ID, r)
 		}
 		if r := contrast(d.OnDanger, d.Danger); r < 4.5 {
@@ -118,6 +118,7 @@ func TestClassicThemeContrast(t *testing.T) {
 func TestThemePickerShowsSixCardsAndSwitches(t *testing.T) {
 	a := previewApp(t)
 	a.Page = "settings"
+	a.SettingsTab = 2
 	tt := ui.NewTester(a.View, 1440, 1280)
 	tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 	for _, th := range theme.Themes {
@@ -154,6 +155,7 @@ func TestThemePickerShowsSixCardsAndSwitches(t *testing.T) {
 func TestThemePickerFitsNarrowWindow(t *testing.T) {
 	a := previewApp(t)
 	a.Page = "settings"
+	a.SettingsTab = 2
 	tt := ui.NewTester(a.View, 800, 600)
 	tt.SetTitleBar(ui.TitleBar{Height: 44, Right: 138, Bottom: 44})
 	for _, th := range theme.Themes {

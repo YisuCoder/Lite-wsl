@@ -143,6 +143,11 @@ func tokensFor(t theme.Theme, dark bool) designTokens {
 	accentFill := accent
 	if !dark {
 		accentFill = mix(accent, ui.RGB(0, 0, 0), 0.08)
+	} else {
+		// 深色强调色作为背景时需要白色文字达到 4.5:1，逐级加深而不是扩大色相差异。
+		for i := 0; i < 8 && contrast(ui.RGB(255, 255, 255), accentFill) < 4.5; i++ {
+			accentFill = mix(accentFill, ui.RGB(0, 0, 0), 0.06)
+		}
 	}
 	accentLift := mix(accentFill, ui.RGB(0, 0, 0), 0.10)
 	accentDeep := mix(accentFill, ui.RGB(0, 0, 0), 0.18)
@@ -377,7 +382,7 @@ func pageHeader(c *ui.Context, title, subtitle string, actions func()) {
 		ui.Column(c).Grow(1).MinWidth(160).Gap(2).Children(func() {
 			ui.Text(c, title).FontSize(sectionSize).FontWeight(600).SingleLine()
 			if subtitle != "" {
-				ui.Text(c, subtitle).FontSize(metaSize).TextColor(d.Text3).SingleLine()
+				ui.Text(c, subtitle).FontSize(metaSize).TextColor(d.Text3).LineHeight(1.35)
 			}
 		})
 		if actions != nil {

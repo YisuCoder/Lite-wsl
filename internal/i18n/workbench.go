@@ -2,6 +2,8 @@ package i18n
 
 func init() {
 	for k, v := range map[string][2]string{
+		"sidebar.other":     {"其他状态", "OTHER"},
+		"detail.systemInfo": {"系统信息 · fastfetch", "System information · fastfetch"},
 		"titlebar.drag":     {"应用标题栏拖动区域", "Application title bar drag area"},
 		"file.selectConfig": {"选择配置文件…", "Choose configuration file…"},
 		"conf.clearGlobal":  {"确认清空 .wslconfig？保存前会备份，且不会自动重启 WSL。", "Clear .wslconfig? A backup will be created; WSL will not restart automatically."},

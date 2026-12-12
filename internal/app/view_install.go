@@ -8,7 +8,7 @@ func (a *App) viewInstall(c *ui.Context) {
 		actionButton(c, a.t("install.online"), "refresh", secondary).OnClick(func() { a.RefreshOnline(); a.invalidate() })
 	})
 	notice(c, a.OnlineErr, true)
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
+	ui.Column(c).FillWidth().Gap(14).Children(func() {
 		settingGroupLabel(c, a.t("install.catalog"))
 		if len(a.Online) == 0 {
 			panel(c).Children(func() {
@@ -27,7 +27,7 @@ func (a *App) viewInstall(c *ui.Context) {
 				if i > 0 {
 					insetSeparator(c)
 				}
-				ui.Row(c.Key(o.Name)).Padding(11, 16).Gap(12).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key(o.Name)).Padding(10, 16).Gap(12).AlignItems(ui.Center).Children(func() {
 					letter, col := distroEmblem(o.Name, d)
 					if !d.Dark {
 						col = ensureContrast(col, d.Surface, false)
@@ -39,7 +39,7 @@ func (a *App) viewInstall(c *ui.Context) {
 						ui.Text(c, o.Name).FontSize(bodySize).FontWeight(600).SingleLine()
 						ui.Text(c, o.Description).FontSize(metaSize).TextColor(d.Text3).SingleLine()
 					})
-					actionButton(c, a.t("install.install")+" "+o.Name, "plus", secondary).OnClick(func() { a.Install(o.Name); a.invalidate() })
+					actionButton(c, a.t("install.install")+" "+o.Name, "plus", primary).OnClick(func() { a.Install(o.Name); a.invalidate() })
 				})
 			}
 		})
